@@ -38,8 +38,15 @@ export function Routines() {
 
   const nowTop = ((now.getHours() * 60 + now.getMinutes()) / 60) * H;
   const cols: Item[][] = [];
+  const vEnd = (x: Item) => Math.max(toMin(x.end), toMin(x.start) + (34 / H) * 60 + 2);
+  const overlaps = (a: Item, b: Item) => toMin(a.start) < vEnd(b) && toMin(b.start) < vEnd(a);
+  // an item stretches right over every following column that has nothing next to it
+  const span = (it: Item, ci: number) => {
+    let n = 1;
+    while (ci + n < cols.length && !cols[ci + n].some((o) => overlaps(o, it))) n++;
+    return n;
+  };
   (data?.items || []).forEach((it) => {
-    const vEnd = (x: Item) => Math.max(toMin(x.end), toMin(x.start) + (34 / H) * 60 + 2);
     const col = cols.find((c) => vEnd(c[c.length - 1]) <= toMin(it.start));
     col ? col.push(it) : cols.push([it]);
   });
@@ -66,9 +73,10 @@ export function Routines() {
           const height = Math.max(34, ((toMin(it.end) - toMin(it.start)) / 60) * H);
           const tall = height >= 52;
           const w = 100 / cols.length;
+          const sw = w * span(it, ci);
           return (
             <div key={`${it.kind}${it.id}`} className={`tl-item ${it.kind} ${it.state || ""} ${drag?.id === it.id ? "dragging" : ""}`}
-              style={{ top, height, left: `calc(10px + ${ci * w}%)`, right: "auto", width: `calc(${w}% - 12px)`, cursor: it.draggable ? "grab" : "default" }}
+              style={{ top, height, left: `calc(10px + ${ci * w}%)`, right: "auto", width: `calc(${sw}% - 12px)`, cursor: it.draggable ? "grab" : "default" }}
               onPointerDown={(e) => down(e, it)}>
               {tall ? (<>
                 <div className="tt">{it.start}{it.end !== it.start ? `–${it.end}` : ""}</div>

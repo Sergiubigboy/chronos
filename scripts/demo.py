@@ -5,9 +5,8 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import random
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from app.core import clock
 from app.core.config import get_settings

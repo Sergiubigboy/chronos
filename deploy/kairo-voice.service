@@ -1,0 +1,15 @@
+[Unit]
+Description=Kairo voce (cuvânt de trezire + conversație live)
+After=kairo-core.service sound.target
+Requires=kairo-core.service
+
+[Service]
+User=__USER__
+SupplementaryGroups=audio
+WorkingDirectory=__DIR__
+ExecStart=__DIR__/.venv/bin/python -m app.voice
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

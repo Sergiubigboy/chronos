@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=ROOT / ".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=ROOT / ".env", env_file_encoding="utf-8", extra="ignore",
+                                      env_ignore_empty=True)
 
     # identity
     assistant_name: str = "Kairo"
@@ -23,6 +24,7 @@ class Settings(BaseSettings):
     # storage
     data_dir: Path = ROOT / "data"
     vault_path: Path | None = None  # Obsidian vault root; default data/vault
+    backup_dir: str = ""  # extra place for the nightly backup (USB stick, synced folder); default data/backups
 
     # web / security
     host: str = "0.0.0.0"
@@ -62,7 +64,7 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_live_model: str = "gemini-live-latest"
     openai_api_key: str = ""
-    tts_provider: str = "azure"  # azure | elevenlabs | cartesia | edge | sim
+    tts_provider: str = "azure"  # azure | openai | sim
     tts_api_key: str = ""
     tts_region: str = "westeurope"
     wake_word_model: str = ""  # path to openWakeWord .onnx trained on the name

@@ -1,0 +1,15 @@
+[Unit]
+Description=Kairo core (web, creier, programări)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__DIR__/.venv/bin/python -m app.main
+Restart=always
+RestartSec=5
+# secrets come from __DIR__/.env (read by the app itself)
+
+[Install]
+WantedBy=multi-user.target

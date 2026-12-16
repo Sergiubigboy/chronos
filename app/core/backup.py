@@ -2,7 +2,6 @@
 (external disk or synced cloud folder) via BACKUP_DIR."""
 from __future__ import annotations
 
-import os
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -15,7 +14,7 @@ KEEP = 14
 
 def run_backup(target: Path | None = None) -> Path:
     s = get_settings()
-    root = Path(target or os.environ.get("BACKUP_DIR") or (s.data_dir / "backups"))
+    root = Path(target or s.backup_dir or (s.data_dir / "backups"))
     root.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     out = root / f"kairo-{stamp}.db"

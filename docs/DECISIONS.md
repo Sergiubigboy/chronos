@@ -37,3 +37,19 @@ Assumptions taken while building without asking (BRIEF rule 2). Newest at the bo
 13. **Web auth.** PIN → signed session cookie (trusted device, 90 days). Journal has a second
     PIN lock (unlock valid 15 min).
 14. **Weather.** Open-Meteo (no key) with Home Assistant as alternative; simulator offline.
+15. **Meals and everything else go through the one conversation** (Sergiu, 16 Dec). No separate
+    meal/health pages that need attention: meals are commitments of kind `window` (optional,
+    off by default), logged by chat or photo; the Body page only shows what the chat recorded.
+16. **Every negotiation knob is a runtime pref** (Sergiu, 16 Dec): tokens/day, emergency
+    switches/month, escalation ladder minutes, which ladder steps are on (voice, LEDs), tone,
+    meal strictness, referee report (off by default), ritual times, cost limits. Stored in
+    `kv.prefs`, editable from Settings or by chat (`system_set_pref`). `.env` only gives the
+    starting values.
+17. **Goal metric** for "30.000 € by 2027" = net worth in EUR (accounts + stock at cost +
+    receivables − debts), not just cash.
+18. **Cost limits live in prefs.** The voice process reports its spend to the core
+    (`system_usage_add`); over the TTS limit it stays silent and only logs, over the realtime
+    limit it falls back to STT → brain → TTS.
+19. **Wake word.** Until a custom „Kairo” openWakeWord model is trained, the voice process uses
+    the pretrained „hey jarvis” model.
+20. **Demo clock.** `KAIRO_FAKE_NOW` shifts the clock for demos/screenshots only; never set it on the Pi.

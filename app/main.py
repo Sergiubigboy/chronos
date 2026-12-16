@@ -54,6 +54,11 @@ def journal_unlocked(req: Request) -> bool:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    s = get_settings()
+    for bad, what in ((s.secret_key == "change-me", "SECRET_KEY"), (s.core_token == "dev-core-token", "CORE_TOKEN"),
+                      (s.web_pin == "0000", "WEB_PIN"), (s.journal_pin == "0000", "JOURNAL_PIN")):
+        if bad:
+            logging.getLogger("kairo").warning("%s are valoarea implicită – schimb-o în .env înainte să-l expui în rețea", what)
     get_db()
     toolreg.load_all()
     from app.modules.finance import _load_custom_categories

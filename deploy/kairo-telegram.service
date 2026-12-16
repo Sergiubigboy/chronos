@@ -1,0 +1,14 @@
+[Unit]
+Description=Kairo Telegram bot
+After=kairo-core.service
+Requires=kairo-core.service
+
+[Service]
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__DIR__/.venv/bin/python -m app.integrations.telegram_bot
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

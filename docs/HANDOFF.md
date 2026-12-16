@@ -1,6 +1,6 @@
 # Kairo: predare
 
-Pe scurt: Kairo e construit de la zero în repo-ul `chronos`, pe branch-ul `claude/project-thread-xnex77`. Toate etapele din brief (0–8) au cod și teste (53 trec). Totul rulează local cu simulatoare. Pe Pi mai trebuie puse cheile și rulată migrarea pe datele tale reale, care încă nu mi-au ajuns.
+Pe scurt: Kairo e construit de la zero în repo-ul `chronos`, pe branch-ul `main`. Toate etapele din brief (0–8) au cod și teste (53 trec). Totul rulează local cu simulatoare. Pe Pi mai trebuie puse cheile și rulată migrarea pe datele tale reale, care încă nu mi-au ajuns.
 
 ## 1. Ce merge
 
@@ -30,7 +30,7 @@ Ai nevoie de un Pi 4 sau 5 cu Raspberry Pi OS Bookworm 64-bit, legat la rețea.
 
 1. **Clonează repo-ul** (e public, deci datele tale nu intră niciodată în el):
    ```bash
-   git clone -b claude/project-thread-xnex77 https://github.com/sergiubigboy/chronos.git ~/kairo
+   git clone https://github.com/sergiubigboy/chronos.git ~/kairo
    cd ~/kairo
    ```
 2. **Rulează instalarea.** Adaugă `--voice` dacă ai deja microfon și boxă la Pi:

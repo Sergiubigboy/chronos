@@ -28,13 +28,28 @@ def usage() -> dict:
     s = get_settings()
     today = clock.today().isoformat()
     rows = {r["kind"]: r["amount"] for r in db.all("SELECT kind, amount FROM usage WHERE day = ?", (today,))}
+    from app.core import prefs
+    v_lim, t_lim = float(prefs.get("voice_daily_cost_limit_usd")), float(prefs.get("tts_daily_cost_limit_usd"))
     voice_usd = rows.get("cost_usd_micro:voice", 0) / 1e6
     tts_usd = rows.get("cost_usd_micro:tts", 0) / 1e6
-    return {"today": rows, "voice_usd": voice_usd, "tts_usd": tts_usd, "voice_limit_usd": s.voice_daily_cost_limit_usd,
-            "tts_limit_usd": s.tts_daily_cost_limit_usd, "proactive_llm": rows.get("llm_proactive", 0),
+    return {"today": rows, "voice_usd": voice_usd, "tts_usd": tts_usd, "voice_limit_usd": v_lim,
+            "tts_limit_usd": t_lim, "proactive_llm": rows.get("llm_proactive", 0),
             "proactive_limit": s.proactive_max_per_day,
-            "message": f"Azi: {rows.get('llm_call', 0)} apeluri la Claude, voce {voice_usd:.2f}$ din {s.voice_daily_cost_limit_usd:.2f}$, "
-                       f"TTS {tts_usd:.2f}$ din {s.tts_daily_cost_limit_usd:.2f}$."}
+            "message": f"Azi: {rows.get('llm_call', 0)} apeluri la Claude, voce {voice_usd:.2f}$ din {v_lim:.2f}$, "
+                       f"TTS {tts_usd:.2f}$ din {t_lim:.2f}$."}
+
+
+USAGE_KINDS = {"cost_usd_micro:voice", "cost_usd_micro:tts", "voice_seconds", "tts_chars", "voice_sessions"}
+
+
+@tool("system_usage_add", "Intern: procesul de voce raportează costuri și minute.",
+      {"kind": {"type": "string", "enum": sorted(USAGE_KINDS)}, "amount": {"type": "integer"}}, required=["kind", "amount"])
+def usage_add(kind: str, amount: int) -> dict:
+    if kind not in USAGE_KINDS or not 0 <= amount <= 10_000_000:
+        raise ToolError("Tip sau valoare greșită.")
+    from app.agent.brain import usage_add as add
+    add(kind, amount)
+    return {"message": "notat"}
 
 
 @tool("system_set_limit", "Schimbă limita zilnică de cost pentru voce sau TTS (dolari).",
@@ -42,12 +57,8 @@ def usage() -> dict:
 def set_limit(what: str, usd: float) -> dict:
     if usd < 0 or usd > 10:
         raise ToolError("Între 0 și 10 $.")
-    db = get_db()
-    lim = db.kv_get("limits", {}) or {}
-    lim[what] = usd
-    db.kv_set("limits", lim)
-    s = get_settings()
-    setattr(s, f"{what}_daily_cost_limit_usd", usd)
+    from app.core import prefs
+    prefs.set_pref(f"{what}_daily_cost_limit_usd", usd)
     return {"message": f"Limita pentru {what}: {usd:.2f}$/zi."}
 
 

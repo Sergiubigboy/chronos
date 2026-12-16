@@ -131,8 +131,8 @@ async def health():
 # ── tools (every UI action goes through here) ───────────────────────
 
 @app.get("/api/tools")
-async def tools_catalog():
-    return toolreg.catalog()
+async def tools_catalog(fast: int = 0):
+    return toolreg.catalog(fast_only=bool(fast))
 
 
 @app.post("/api/tools/{name}")

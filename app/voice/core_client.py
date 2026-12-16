@@ -1,0 +1,65 @@
+"""HTTP/WS client to the core – the voice process has no database of its own."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import Awaitable, Callable
+
+import httpx
+import websockets
+
+from app.core.config import get_settings
+
+log = logging.getLogger("kairo.voice")
+
+
+class Core:
+    def __init__(self, client: httpx.AsyncClient | None = None) -> None:
+        s = get_settings()
+        self.c = client or httpx.AsyncClient(base_url=s.core_url, headers={"x-core-token": s.core_token}, timeout=180)
+
+    async def chat(self, text: str) -> str:
+        r = await self.c.post("/api/chat", json={"text": text, "channel": "voice"})
+        r.raise_for_status()
+        return r.json().get("text") or ""
+
+    async def tool(self, name: str, args: dict | None = None) -> dict:
+        r = await self.c.post(f"/api/tools/{name}", json=args or {})
+        r.raise_for_status()
+        return r.json()
+
+    async def fast_tools(self) -> list[dict]:
+        r = await self.c.get("/api/tools", params={"fast": 1})
+        r.raise_for_status()
+        return r.json()
+
+    async def usage(self) -> dict:
+        return await self.tool("system_usage")
+
+    async def add_cost(self, what: str, micro_usd: int) -> None:
+        if micro_usd > 0:
+            await self.tool("system_usage_add", {"kind": f"cost_usd_micro:{what}", "amount": micro_usd})
+
+    async def budget_left(self, what: str) -> float:
+        """Dollars left today for 'voice' or 'tts' (negative = over)."""
+        try:
+            u = await self.usage()
+            return float(u[f"{what}_limit_usd"]) - float(u[f"{what}_usd"])
+        except Exception:
+            log.exception("usage check failed")
+            return 0.0
+
+
+async def listen_events(on_event: Callable[[dict], Awaitable[None]]) -> None:
+    """Follow the core's live events forever (the 'speak' ones matter here)."""
+    s = get_settings()
+    url = s.core_url.replace("http", "ws", 1) + "/api/ws"
+    while True:
+        try:
+            async with websockets.connect(url, additional_headers={"x-core-token": s.core_token}) as ws:
+                async for raw in ws:
+                    await on_event(json.loads(raw))
+        except Exception as e:
+            log.warning("core events: %s, retrying", e)
+            await asyncio.sleep(5)

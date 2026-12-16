@@ -30,3 +30,6 @@ target-version = "py311"
 
 [tool.setuptools.packages.find]
 include = ["app*", "migrations*"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E702"]

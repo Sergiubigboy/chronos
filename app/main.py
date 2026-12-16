@@ -1,0 +1,406 @@
+"""Core process: API + web + scheduler + brain.  Run: python -m app.main"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import mimetypes
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+
+from app.core import clock, prefs
+from app.core import tools as toolreg
+from app.core.config import ROOT, get_settings
+from app.core.db import get_db
+from app.core.events import bus
+
+log = logging.getLogger("kairo")
+WEB_DIST = ROOT / "web" / "dist"
+SESSION_DAYS = 90
+JOURNAL_MIN = 15
+JOURNAL_TOOLS = {"journal_add", "journal_edit", "journal_delete", "journal_day", "journal_days", "journal_search",
+                 "journal_on_this_day", "journal_week_material", "journal_save_summary"}
+PUBLIC = ("/api/health", "/api/auth/", "/confirm/", "/manifest", "/assets/", "/icons/", "/sw.js", "/favicon")
+
+
+def signer() -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(get_settings().secret_key, salt="kairo")
+
+
+def _ok_cookie(req: Request, name: str, max_age: int) -> bool:
+    v = req.cookies.get(name)
+    if not v:
+        return False
+    try:
+        signer().loads(v, max_age=max_age)
+        return True
+    except (BadSignature, SignatureExpired):
+        return False
+
+
+def authed(req: Request) -> bool:
+    if req.headers.get("x-core-token") == get_settings().core_token:
+        return True
+    return _ok_cookie(req, "kairo_session", SESSION_DAYS * 86400)
+
+
+def journal_unlocked(req: Request) -> bool:
+    return req.headers.get("x-core-token") == get_settings().core_token or _ok_cookie(req, "kairo_journal", JOURNAL_MIN * 60)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    get_db()
+    toolreg.load_all()
+    from app.modules.finance import _load_custom_categories
+    _load_custom_categories()
+    from app.scheduler.loop import Scheduler
+    sched = Scheduler()
+    if not getattr(app.state, "no_scheduler", False):
+        sched.start()
+    app.state.scheduler = sched
+    yield
+    await sched.stop()
+    from app.agent.brain import brain
+    await brain.close()
+
+
+app = FastAPI(title="Kairo", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    p = request.url.path
+    if p.startswith("/api/") and not p.startswith(PUBLIC) and not authed(request):
+        return JSONResponse({"ok": False, "message": "Neautentificat."}, status_code=401)
+    return await call_next(request)
+
+
+# ── auth ─────────────────────────────────────────────────────────────
+
+@app.post("/api/auth/login")
+async def login(body: dict):
+    if str(body.get("pin", "")) != get_settings().web_pin:
+        await asyncio.sleep(0.8)
+        raise HTTPException(401, "PIN greșit.")
+    r = JSONResponse({"ok": True, "name": prefs.get("assistant_name")})
+    r.set_cookie("kairo_session", signer().dumps("ok"), max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax")
+    return r
+
+
+@app.get("/api/auth/status")
+async def auth_status(request: Request):
+    return {"authed": authed(request), "journal": journal_unlocked(request), "name": prefs.get("assistant_name")}
+
+
+@app.post("/api/auth/logout")
+async def logout():
+    r = JSONResponse({"ok": True})
+    r.delete_cookie("kairo_session")
+    r.delete_cookie("kairo_journal")
+    return r
+
+
+@app.post("/api/journal/unlock")
+async def journal_unlock(body: dict):
+    if str(body.get("pin", "")) != get_settings().journal_pin:
+        await asyncio.sleep(0.8)
+        raise HTTPException(401, "PIN greșit.")
+    r = JSONResponse({"ok": True})
+    r.set_cookie("kairo_journal", signer().dumps("j"), max_age=JOURNAL_MIN * 60, httponly=True, samesite="lax")
+    return r
+
+
+@app.post("/api/journal/lock")
+async def journal_lock():
+    r = JSONResponse({"ok": True})
+    r.delete_cookie("kairo_journal")
+    return r
+
+
+@app.get("/api/health")
+async def health():
+    get_db().scalar("SELECT 1")
+    return {"ok": True, "name": prefs.get("assistant_name"), "time": clock.iso(clock.now())}
+
+
+# ── tools (every UI action goes through here) ───────────────────────
+
+@app.get("/api/tools")
+async def tools_catalog():
+    return toolreg.catalog()
+
+
+@app.post("/api/tools/{name}")
+async def tool_call(name: str, request: Request):
+    if name in JOURNAL_TOOLS and not journal_unlocked(request):
+        raise HTTPException(423, "Jurnalul e blocat.")
+    if name.startswith("dev_") and name != "dev_status":
+        raise HTTPException(403, "Modul dev se aprobă din chat.")
+    body = await request.json() if (await request.body()) else {}
+    return await toolreg.call(name, body, toolreg.ToolContext(channel="web"))
+
+
+# ── screens ─────────────────────────────────────────────────────────
+
+@app.get("/api/today")
+async def today():
+    from app.core.notify import recent
+    from app.modules import commitments as cm
+    from app.modules import finance, meals
+    db = get_db()
+    now = clock.now()
+    open_ = [c for c in cm.list_("today")["commitments"]]
+    nxt = next((c for c in open_ if c["state"] in ("active", "postponed", "planned")), None)
+    s_today = finance.summary("today")
+    s_month = finance.summary("month")
+    bus_info = None
+    try:
+        from app.modules import transit
+        dests = transit.load_config().get("destinations", {})
+        if dests:
+            first = db.kv_get("today.bus_dest") or next(iter(dests))
+            o = transit.next_bus(first)
+            bus_info = {"dest": o["label"], "message": o["message"], "options": o["options"][:2], "walk_min": o["walk_min"]}
+    except Exception as e:  # noqa: BLE001
+        bus_info = {"error": str(e)}
+    last = db.one("SELECT ts, text FROM messages WHERE role = 'assistant' ORDER BY id DESC LIMIT 1")
+    return {
+        "now": clock.iso(now), "name": prefs.get("assistant_name"),
+        "next": nxt, "commitments": open_, "tokens_left": cm.tokens_left(), "tone": cm.tone(),
+        "money": {"today_out": s_today["out_minor"], "today_in": s_today["in_minor"], "month_out": s_month["out_minor"],
+                  "month_in": s_month["in_minor"], "total": s_month["total_minor"], "goal": s_month["goal"]},
+        "food": meals.today_kcal(), "bus": bus_info, "last_message": last,
+        "away": cm.is_away(now.date()), "recent": recent(3),
+    }
+
+
+@app.get("/api/finance/overview")
+async def finance_overview(period: str = "month"):
+    from app.modules import finance
+    s = finance.summary(period)
+    return {**s, "transactions": finance.list_transactions(limit=60)["transactions"], "stock": finance.stock(),
+            "debts": finance.debts(), "series": finance.daily_series(90), "all_projects": finance.project_profit(),
+            "categories": finance.categories()}
+
+
+@app.get("/api/finance/transactions")
+async def finance_tx(days: int | None = None, project: str | None = None, account: str | None = None,
+                     q: str | None = None, offset: int = 0):
+    from app.modules import finance
+    return finance.list_transactions(days=days, project=project, account=account, query=q, limit=80, offset=offset)
+
+
+def _require_journal(request: Request):
+    if not journal_unlocked(request):
+        raise HTTPException(423, "Jurnalul e blocat.")
+
+
+@app.get("/api/journal/days")
+async def journal_days(request: Request, before: str | None = None):
+    _require_journal(request)
+    from app.modules import journal
+    return {**journal.list_days(40, before), "stats": journal.stats(), "on_this_day": journal.on_this_day()}
+
+
+@app.get("/api/journal/day/{day}")
+async def journal_day(day: str, request: Request):
+    _require_journal(request)
+    from app.modules import journal
+    return journal.get_day(day)
+
+
+@app.get("/api/journal/search")
+async def journal_search(q: str, request: Request):
+    _require_journal(request)
+    from app.modules import journal
+    return journal.search(q)
+
+
+@app.post("/api/journal/photo")
+async def journal_photo(request: Request, file: UploadFile = File(...), day: str | None = Form(None), caption: str = Form("")):
+    _require_journal(request)
+    from app.modules import journal
+    data = await file.read()
+    ext = Path(file.filename or "x.jpg").suffix or ".jpg"
+    return journal.add_photo(data, ext, day, caption)
+
+
+@app.get("/api/photos/{kind}/{name}")
+async def photo(kind: str, name: str, request: Request):
+    if kind == "journal":
+        _require_journal(request)
+    base = (get_settings().photos_dir / kind).resolve()
+    f = (base / name).resolve()
+    if base not in f.parents or not f.exists():
+        raise HTTPException(404)
+    return FileResponse(f, headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.get("/api/commitments")
+async def commitments(scope: str = "today"):
+    from app.modules import commitments as cm
+    return {**cm.list_(scope), "stats": cm.stats(7), "patterns": cm.patterns(), "tone": cm.tone(),
+            "away": cm.is_away(clock.today())}
+
+
+@app.get("/api/timeline")
+async def timeline(day: str | None = None):
+    from app.modules import routines
+    return {**routines.timeline(day), "routines": routines.list_()["routines"]}
+
+
+@app.get("/api/home")
+async def home_status():
+    from app.modules import home
+    return await home.status()
+
+
+@app.get("/api/health/overview")
+async def health_overview():
+    from app.modules import health, meals
+    return {**health.overview(), "food": meals.today()}
+
+
+# ── chat ─────────────────────────────────────────────────────────────
+
+@app.get("/api/chat/history")
+async def chat_history(before: int | None = None):
+    from app.core.notify import recent
+    return {"messages": recent(50, before)}
+
+
+@app.post("/api/chat")
+async def chat(body: dict):
+    from app.agent.brain import brain
+    r = await brain.handle(str(body.get("text", "")), channel=body.get("channel", "web"))
+    return r.as_dict()
+
+
+@app.post("/api/chat/photo")
+async def chat_photo(file: UploadFile = File(...), text: str = Form(""), channel: str = Form("web")):
+    from app.agent.brain import brain
+    data = await file.read()
+    mime = file.content_type or mimetypes.guess_type(file.filename or "")[0] or "image/jpeg"
+    meals_dir = get_settings().photos_dir / "meals"
+    meals_dir.mkdir(parents=True, exist_ok=True)
+    name = f"{clock.now():%Y%m%d-%H%M%S}{Path(file.filename or 'x.jpg').suffix or '.jpg'}"
+    (meals_dir / name).write_bytes(data)
+    r = await brain.handle((text + f"\n[poza salvată ca meals/{name}]").strip(), channel=channel, images=[(data, mime)])
+    return r.as_dict()
+
+
+@app.post("/api/chat/button")
+async def chat_button(body: dict):
+    from app.core.buttons import handle
+    from app.core.notify import log_message
+    text = await handle(str(body.get("data", "")), channel=body.get("channel", "web"))
+    log_message("assistant", body.get("channel", "web"), text)
+    return {"text": text}
+
+
+# ── settings ─────────────────────────────────────────────────────────
+
+@app.get("/api/settings")
+async def settings_get():
+    from app.integrations.home_assistant import get_ha
+    from app.integrations.wled import get_wled
+    from app.modules.system import usage
+    s = get_settings()
+    return {
+        "prefs": prefs.schema_with_values(),
+        "usage": usage(),
+        "integrations": [
+            {"name": "Claude (creier)", "ok": bool(s.claude_code_oauth_token or s.anthropic_api_key), "hint": "CLAUDE_CODE_OAUTH_TOKEN"},
+            {"name": "Telegram", "ok": bool(s.telegram_bot_token and s.telegram_owner_id), "hint": "TELEGRAM_BOT_TOKEN"},
+            {"name": "LED-uri (WLED)", "ok": not getattr(get_wled(), "simulated", False), "hint": "WLED_URL"},
+            {"name": "Home Assistant", "ok": not getattr(get_ha(), "simulated", False), "hint": "HA_URL + HA_TOKEN"},
+            {"name": "Voce", "ok": s.voice_enabled, "hint": "VOICE_ENABLED"},
+            {"name": "Modul dev", "ok": s.dev_mode_enabled, "hint": "DEV_MODE_ENABLED"},
+        ],
+        "rituals": __import__("app.scheduler.rituals", fromlist=["ritual_times"]).ritual_times(),
+        "backups": sorted(p.name for p in (s.data_dir / "backups").glob("kairo-*.db"))[-5:] if (s.data_dir / "backups").exists() else [],
+    }
+
+
+@app.post("/api/settings")
+async def settings_set(body: dict):
+    r = await toolreg.call("system_set_pref", {"key": body.get("key"), "value": str(body.get("value"))})
+    return r
+
+
+@app.post("/api/backup")
+async def backup_now():
+    from app.core.backup import run_backup
+    return {"ok": True, "file": run_backup().name}
+
+
+# ── physical proof (NFC / iOS Shortcuts) ─────────────────────────────
+
+@app.api_route("/confirm/{token}", methods=["GET", "POST"])
+async def confirm(token: str):
+    from app.core.notify import send
+    from app.core.tools import ToolError
+    from app.modules.commitments import confirm_token
+    try:
+        r = confirm_token(token)
+    except ToolError as e:
+        return HTMLResponse(f"<meta name=viewport content='width=device-width'><h2 style='font-family:sans-serif'>{e}</h2>", 404)
+    send(r["message"], kind="confirm")
+    return HTMLResponse(f"<meta name=viewport content='width=device-width'><h2 style='font-family:sans-serif'>{r['message']}</h2>")
+
+
+# ── live events ──────────────────────────────────────────────────────
+
+@app.websocket("/api/ws")
+async def ws(socket: WebSocket):
+    if socket.headers.get("x-core-token") != get_settings().core_token and not _ok_cookie_ws(socket):
+        await socket.close(code=4401)
+        return
+    await socket.accept()
+    q = bus.subscribe()
+    try:
+        while True:
+            evt = await q.get()
+            await socket.send_json(evt)
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        bus.unsubscribe(q)
+
+
+def _ok_cookie_ws(socket: WebSocket) -> bool:
+    v = socket.cookies.get("kairo_session")
+    try:
+        signer().loads(v or "", max_age=SESSION_DAYS * 86400)
+        return True
+    except (BadSignature, SignatureExpired):
+        return False
+
+
+# ── web app (PWA) ────────────────────────────────────────────────────
+
+@app.get("/{path:path}")
+async def spa(path: str):
+    f = (WEB_DIST / path).resolve()
+    if path and WEB_DIST.resolve() in f.parents and f.is_file():
+        headers = {"Cache-Control": "public, max-age=31536000, immutable"} if path.startswith("assets/") else {}
+        return FileResponse(f, headers=headers)
+    index = WEB_DIST / "index.html"
+    if index.exists():
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+    return HTMLResponse("<p>Web-ul nu e construit încă: <code>cd web && npm install && npm run build</code></p>")
+
+
+def main() -> None:
+    import uvicorn
+    s = get_settings()
+    uvicorn.run("app.main:app", host=s.host, port=s.port, proxy_headers=True, log_level="info")
+
+
+if __name__ == "__main__":
+    main()

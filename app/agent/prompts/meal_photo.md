@@ -1,0 +1,1 @@
+Estimează orientativ caloriile din poza asta de mâncare. Răspunde DOAR cu JSON: {"description": "scurt, în română", "kcal_low": int, "kcal_high": int, "protein_g": int sau null}. Interval realist, nu grame exacte. Dacă nu e mâncare, kcal_low = 0.

@@ -1,5 +1,4 @@
 import json
-import shutil
 import zipfile
 
 from migrations import chronos_data

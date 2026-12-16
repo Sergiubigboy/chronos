@@ -17,7 +17,7 @@ import secrets
 from datetime import date, datetime, time, timedelta
 
 from app.core import clock
-from app.core.config import get_settings
+from app.core import prefs
 from app.core.db import get_db
 from app.core.tools import ToolContext, ToolError, tool
 
@@ -84,7 +84,7 @@ def label_state(s: str) -> str:
 
 
 def ladder_minutes() -> list[int]:
-    return [int(x) for x in get_settings().escalation_minutes.split(",")]
+    return [int(x) for x in prefs.get("escalation_minutes").split(",")]
 
 
 def is_away(day: date) -> dict | None:
@@ -96,14 +96,14 @@ def tokens_left(day: date | None = None) -> int:
     day = day or clock.today()
     used = get_db().scalar("SELECT COUNT(*) FROM commitment_events WHERE event = 'postponed' AND substr(ts, 1, 10) = ?",
                            (day.isoformat(),)) or 0
-    return max(0, get_settings().postpone_tokens_per_day - used)
+    return max(0, prefs.get("postpone_tokens_per_day") - used)
 
 
 def emergency_left() -> int:
     t = clock.today()
     used = get_db().scalar("SELECT COUNT(*) FROM commitment_events WHERE event = 'emergency' AND substr(ts, 1, 7) = ?",
                            (t.strftime("%Y-%m"),)) or 0
-    return max(0, get_settings().emergency_switches_per_month - used)
+    return max(0, prefs.get("emergency_switches_per_month") - used)
 
 
 # ── recurrence ───────────────────────────────────────────────────────
@@ -303,7 +303,7 @@ def postpone(until: str, id: int | None = None, title: str | None = None, reason
         raise TransitionError("Ora nouă trebuie să fie în viitor.")
     left = tokens_left()
     if left <= 0:
-        raise TransitionError(f"Nu mai ai jetoane de amânare azi ({get_settings().postpone_tokens_per_day}/zi). "
+        raise TransitionError(f"Nu mai ai jetoane de amânare azi ({prefs.get('postpone_tokens_per_day')}/zi). "
                               f"„{c['title']}” rămâne acum. Poți să-l faci sau, dacă e o urgență reală, "
                               f"să folosești comutatorul de urgență (mai ai {emergency_left()} luna asta).")
     if c["window_end"] and new > _dt(c["window_end"]) and c["schedule_kind"] == "deadline":
@@ -470,6 +470,9 @@ def stats(days: int = 7) -> dict:
 def tone() -> str:
     """gentle at the start and after a hard stretch; firmer when things go well."""
     db = get_db()
+    forced = prefs.get("tone")
+    if forced != "auto":
+        return forced
     first = db.scalar("SELECT MIN(ts) FROM commitment_events")
     if not first or (_now() - _dt(first)).days < 14:
         return "gentle"
@@ -554,6 +557,8 @@ def due_actions(now: datetime | None = None) -> list[dict]:
         kind = LADDER[min(step, len(LADDER) - 1)]
         if c["importance"] == 1 and kind in ("voice", "led", "insist"):
             kind = "telegram_soft"  # low importance never shouts
+        elif (kind == "voice" and not prefs.get("ladder_voice")) or (kind == "led" and not prefs.get("ladder_led")):
+            kind = "telegram_soft"
         actions.append({"type": kind, "commitment": _out(c), "step": step, "tokens_left": tokens_left()})
         _event(c["id"], "nudged", kind)
         nxt = start + timedelta(minutes=ladder[step + 1])

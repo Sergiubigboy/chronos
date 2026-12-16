@@ -1,0 +1,25 @@
+# personal data and secrets – never in git
+data/
+!data/.gitkeep
+.env
+*.db
+*.db-*
+chronos_data/
+chronos_data.zip
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# web
+web/node_modules/
+web/dist/
+web/.vite/
+
+# misc
+.DS_Store
+screenshots/tmp/

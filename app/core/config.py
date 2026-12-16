@@ -1,0 +1,114 @@
+"""All settings come from the environment / .env. Empty hardware URLs => simulators."""
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=ROOT / ".env", env_file_encoding="utf-8", extra="ignore")
+
+    # identity
+    assistant_name: str = "Kairo"
+    owner_name: str = "Sergiu"
+    timezone: str = "Europe/Bucharest"
+    city: str = "Târgu Mureș"
+    latitude: float = 46.5425
+    longitude: float = 24.5575
+
+    # storage
+    data_dir: Path = ROOT / "data"
+    vault_path: Path | None = None  # Obsidian vault root; default data/vault
+
+    # web / security
+    host: str = "0.0.0.0"
+    port: int = 8420
+    web_pin: str = "0000"
+    journal_pin: str = "0000"
+    secret_key: str = "change-me"
+    core_token: str = "dev-core-token"  # shared by telegram / voice processes
+    core_url: str = "http://127.0.0.1:8420"
+
+    # brain
+    claude_code_oauth_token: str = ""
+    anthropic_api_key: str = ""
+    brain_model: str = ""  # empty = Claude Code default for the plan
+    brain_enabled: bool = True
+    proactive_max_per_day: int = 12
+    claude_plan: str = "pro"
+
+    # telegram
+    telegram_bot_token: str = ""
+    telegram_owner_id: int = 0
+    referee_chat_id: int = 0  # optional human referee (friend) who gets the weekly report
+
+    # hardware / integrations (empty => simulator)
+    wled_url: str = ""
+    ha_url: str = ""
+    ha_token: str = ""
+    ha_speaker_entity: str = "media_player.sergiu_speaker"
+    ha_ac_entity: str = "climate.ac"
+    ha_presence_entity: str = "binary_sensor.desk_presence"
+    music_backend: str = "auto"  # auto | music_assistant | google_assistant | sim
+    gtfs_path: str = ""  # path or URL of Târgu Mureș GTFS zip
+
+    # voice
+    voice_enabled: bool = False
+    voice_realtime: str = "gemini"  # gemini | openai | none (fallback pipeline)
+    gemini_api_key: str = ""
+    gemini_live_model: str = "gemini-live-latest"
+    openai_api_key: str = ""
+    tts_provider: str = "azure"  # azure | elevenlabs | cartesia | edge | sim
+    tts_api_key: str = ""
+    tts_region: str = "westeurope"
+    wake_word_model: str = ""  # path to openWakeWord .onnx trained on the name
+    voice_daily_cost_limit_usd: float = 0.50
+    tts_daily_cost_limit_usd: float = 0.20
+
+    # money
+    eur_ron_fallback: float = 4.97
+    savings_goal_eur: int = 30000
+    savings_goal_date: str = "2027-12-31"
+
+    # commitments
+    postpone_tokens_per_day: int = 2
+    emergency_switches_per_month: int = 2
+    escalation_minutes: str = "0,10,20,30,45"  # telegram, voice, led, repeat, missed
+
+    # meals
+    kcal_target: int = 3200
+
+    # dev mode
+    dev_mode_enabled: bool = False
+    dev_service_name: str = "kairo-core"
+    health_url: str = "http://127.0.0.1:8420/api/health"
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "kairo.db"
+
+    @property
+    def vault(self) -> Path:
+        return self.vault_path or (self.data_dir / "vault")
+
+    @property
+    def photos_dir(self) -> Path:
+        return self.data_dir / "photos"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+def reset_settings(**overrides) -> Settings:
+    """Used by tests: rebuild settings with overrides."""
+    get_settings.cache_clear()
+    s = get_settings()
+    for k, v in overrides.items():
+        setattr(s, k, v)
+    return s

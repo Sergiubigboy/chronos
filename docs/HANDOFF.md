@@ -30,7 +30,7 @@ Ai nevoie de un Pi 4 sau 5 cu Raspberry Pi OS Bookworm 64-bit, legat la rețea.
 
 1. **Clonează repo-ul** (e public, deci datele tale nu intră niciodată în el):
    ```bash
-   git clone https://github.com/sergiubigboy/chronos.git ~/kairo
+   git clone -b main https://github.com/sergiubigboy/chronos.git ~/kairo
    cd ~/kairo
    ```
 2. **Rulează instalarea.** Adaugă `--voice` dacă ai deja microfon și boxă la Pi:

@@ -24,3 +24,4 @@ web/.vite/
 .DS_Store
 screenshots/tmp/
 web/dist-demo/
+*.tsbuildinfo

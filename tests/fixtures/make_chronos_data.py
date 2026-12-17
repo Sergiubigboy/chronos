@@ -80,4 +80,9 @@ def make(root: Path) -> Path:
     _w(root / "reminders.json", [{"title": "plătește internetul"}])
     _w(root / "targets.json", {"goals": [{"title": "30k"}]})
     _w(root / "theme.json", {"accent": "#ff6600"})
+    _w(root / "user_profile.json", {"rezumat": "Sergiu lucrează la proiecte de robotică.", "preocupari": ["autobuze"]})
+    _w(root / "maintenance.json", {"items": [{"name": "Imprimanta", "tasks": [{"name": "Curățat", "interval_days": 30}]}]})
+    _w(root / "automations.json", {"automations": [{"name": "Răsărit (școală)"}]})
+    (root / ".flask_secret").write_text("old-secret")
+    (root / "transport" / "gtfs.zip").write_bytes(b"PK fake gtfs")
     return root

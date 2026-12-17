@@ -76,3 +76,21 @@ def test_migration_from_zip_and_other_data(fresh_env, fixture_data, tmp_path):
     # vault export
     md = (data / "vault" / "Assistant" / "Jurnal" / "2026-11-03.md").read_text()
     assert "Am fost la sală" in md and "Rezumat" in md and "![[2026-11-03_sala.jpg]]" in md
+
+
+def test_migration_memory_gtfs_and_no_old_secrets(fresh_env, fixture_data, tmp_path):
+    from app.core.db import get_db
+    from migrations.chronos_data import run
+    data = tmp_path / "data"
+    rep = run(fixture_data, data_dir=data, quiet=True)
+    db = get_db()
+    facts = {r["text"] for r in db.all("SELECT text FROM facts")}
+    assert "Sergiu lucrează la proiecte de robotică." in facts
+    assert any("plătește internetul" in f for f in facts) and any("30k" in f for f in facts)
+    assert any("Imprimanta" in f for f in facts)
+    assert (data / "transit" / "gtfs.zip").read_bytes() == b"PK fake gtfs"
+    assert not (data / "archive" / "chronos_data" / ".flask_secret").exists()
+    assert rep["legacy_automations"] == ["Răsărit (școală)"]
+    assert "Răsărit (școală)" in (data / "migration_report.md").read_text(encoding="utf-8")
+    again = run(fixture_data, data_dir=data, quiet=True)
+    assert again["inserted_this_run"].get("memory_facts", 0) == 0

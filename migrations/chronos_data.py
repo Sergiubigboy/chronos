@@ -364,9 +364,18 @@ def import_config(db: Database, root: Path, config_dest: Path) -> dict:
     if scenes:
         db.kv_set("home.legacy_scenes", scenes)
         stats["scenes"] = len(scenes) if isinstance(scenes, list) else len(scenes.get("scenes", [])) if isinstance(scenes, dict) else 1
+    gtfs = root / "transport" / "gtfs.zip"
+    gtfs_dest = config_dest.parent / "transit" / "gtfs.zip"
+    if gtfs.exists() and not gtfs_dest.exists():
+        gtfs_dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(gtfs, gtfs_dest)
+        stats["gtfs"] = 1
     for name in ("automations.json", "automation.json", "automations"):
         if (root / name).exists():
             stats["automations_archived"] = 1
+            autos = _load(root / name, {}) if name.endswith(".json") else {}
+            names = [a.get("name") for a in _items(autos, "automations") if a.get("name")]
+            db.kv_set("routines.legacy_automations", names)
     return stats
 
 
@@ -396,12 +405,16 @@ Fișiere în arhivă:
 """
 
 
+# photos are imported separately; old secrets and the vector index are not worth keeping
+SKIP_ARCHIVE = {"journal_photos", ".flask_secret", ".spotify_token_cache", "vector_db"}
+
+
 def archive_rest(root: Path, dest: Path) -> int:
     target = dest / "chronos_data"
     n = 0
     for f in sorted(root.rglob("*")):
         rel = f.relative_to(root)
-        if f.is_dir() or rel.parts[0] == "journal_photos":
+        if f.is_dir() or rel.parts[0] in SKIP_ARCHIVE or rel.name in SKIP_ARCHIVE:
             continue
         out = target / rel
         if not out.exists():
@@ -412,6 +425,68 @@ def archive_rest(root: Path, dest: Path) -> int:
     (dest / "README.md").write_text(ARCHIVE_README.format(
         when=datetime.now().strftime("%Y-%m-%d %H:%M"), listing="\n".join(f"- `{t}`" for t in top)), encoding="utf-8")
     return n
+
+
+def _items(data, key: str) -> list[dict]:
+    """Old files are either {key: [...]} or a bare list."""
+    if isinstance(data, dict):
+        data = data.get(key, [])
+    return [x for x in (data or []) if isinstance(x, dict)]
+
+
+def legacy_facts(root: Path) -> list[tuple[str, str]]:
+    """Stable things the old app knew about Sergiu, as (topic, text) for the memory."""
+    out: list[tuple[str, str]] = []
+    prof = _load(root / "user_profile.json", {})
+    prof = prof if isinstance(prof, dict) else {}
+    if prof.get("rezumat"):
+        out.append(("profil", str(prof["rezumat"]).strip()))
+    for p in prof.get("preocupari") or []:
+        out.append(("profil", f"Îl preocupă: {p}"))
+    for g in _items(_load(root / "targets.json", {}), "goals"):
+        when = f" (termen {g['deadline']})" if g.get("deadline") else ""
+        out.append(("proiecte", f"Obiectiv: {g.get('title', '').strip()}{when}. {g.get('description', '').strip()}".strip()))
+    for r in _items(_load(root / "reminders.json", {}), "reminders"):
+        if not r.get("checked"):
+            out.append(("altele", f"De făcut (din aplicația veche): {r.get('title', '').strip()}"))
+    for t in _items(_load(root / "daily_tasks.json", {}), "tasks"):
+        out.append(("preferinte", f"Obicei zilnic urmărit: {t.get('name', '').strip()}"))
+    for it in _items(_load(root / "maintenance.json", {}), "items"):
+        for t in it.get("tasks", []):
+            out.append(("altele", f"Mentenanță {it.get('name', '').strip()}: {t.get('name', '').strip()} la {t.get('interval_days')} zile "
+                                  f"(ultima dată {t.get('last_done') or '?'})"))
+    for pr in _items(_load(root / "electronics_data.json", {}), "projects"):
+        desc = (pr.get("description") or "").strip()
+        out.append(("proiecte", f"Proiect electronică: {pr.get('name', '').strip()} ({pr.get('status', '')}){': ' + desc[:300] if desc else ''}"))
+    music = _load(root / "music_taste.json", {})
+    music = music if isinstance(music, dict) else {}
+    recent = [f"{m.get('artist')} – {m.get('track')}" for m in music.get("recent", [])[-8:] if m.get("track")]
+    if recent:
+        out.append(("preferinte", "Muzică ascultată recent: " + "; ".join(recent)))
+    for n in music.get("notes", []) or []:
+        out.append(("preferinte", f"Muzică: {n}"))
+    return [(t, x) for t, x in out if x and len(x) > 3]
+
+
+def import_memory(db: Database, root: Path) -> dict:
+    n = 0
+    for topic, text in legacy_facts(root):
+        if not db.one("SELECT id FROM facts WHERE topic = ? AND text = ?", (topic, text)):
+            db.insert("facts", {"topic": topic, "text": text})
+            n += 1
+    return {"memory_facts": n}
+
+
+def export_memory_vault(db: Database) -> None:
+    """Mirror the imported facts into the Obsidian memory files (best effort)."""
+    from app.modules.memory import _topic_file
+    for topic in {r["topic"] for r in db.all("SELECT DISTINCT topic FROM facts")}:
+        f = _topic_file(topic)
+        existing = f.read_text(encoding="utf-8") if f.exists() else f"# {topic.capitalize()}\n\n"
+        new = [r["text"] for r in db.all("SELECT text FROM facts WHERE topic = ? ORDER BY id", (topic,))
+               if f"- {r['text']}" not in existing]
+        if new:
+            f.write_text(existing + "".join(f"- {t}\n" for t in new), encoding="utf-8")
 
 
 # ── report ───────────────────────────────────────────────────────────
@@ -455,6 +530,11 @@ def report_markdown(r: dict) -> str:
     if any(r["legacy_added_from_finance_json"].values()):
         lines.append("Importate din finance.json vechi (lipseau din finance/): " +
                      ", ".join(f"{k} {v}" for k, v in r["legacy_added_from_finance_json"].items() if v))
+    lines.append("")
+    lines.append("**Ce nu se mută automat:** automatizările vechi"
+                 + (f" ({', '.join(r['legacy_automations'])})" if r.get("legacy_automations") else "")
+                 + " se refac vorbind cu Kairo, de ex. „fă-mi trezirea la 6:30 în zilele de școală”. "
+                 "Fișierele originale sunt în `data/archive/chronos_data/`.")
     return "\n".join(lines) + "\n"
 
 
@@ -489,8 +569,10 @@ def run(source: str | Path, db: Database | None = None, data_dir: Path | None = 
             stats.update(import_journal(db, root, data_dir / "photos" / "journal"))
             stats.update(import_health(db, root))
             stats.update(import_config(db, root, data_dir / "config"))
+            stats.update(import_memory(db, root))
         stats["archived_files"] = archive_rest(root, data_dir / "archive")
         report = build_report(db, fin, journal_src, stats)
+        report["legacy_automations"] = db.kv_get("routines.legacy_automations", []) or []
         md = report_markdown(report)
         (data_dir / "migration_report.md").write_text(md, encoding="utf-8")
         if not quiet:
@@ -499,6 +581,7 @@ def run(source: str | Path, db: Database | None = None, data_dir: Path | None = 
             from app.modules.journal import export_day
             for r in db.all("SELECT DISTINCT day FROM journal_entries WHERE legacy_id IS NOT NULL"):
                 export_day(r["day"])
+            export_memory_vault(db)
         except Exception as e:  # vault export is best-effort
             print("vault export:", e, file=sys.stderr)
         return report

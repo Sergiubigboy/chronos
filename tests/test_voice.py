@@ -198,3 +198,26 @@ def test_browser_voice_relay(fresh_env, monkeypatch):
             assert audio == b"\x01\x02" and {"heard", "tool", "said", "cost"} <= set(seen)
         assert any("realtimeInput" in m for m in ws.sent)
         assert ws.sent[0]["setup"]["inputAudioTranscription"] == {}
+
+
+def test_ask_brain_runs_in_background(fresh_env, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.voice import web_relay
+    app.state.no_scheduler = True
+    monkeypatch.setattr(get_settings(), "gemini_api_key", "k")
+    ws = FakeWS([{"setupComplete": {}},
+                 {"toolCall": {"functionCalls": [{"id": "b1", "name": "ask_brain", "args": {"question": "cât am cheltuit?"}}]}}])
+    monkeypatch.setattr(web_relay.websockets, "connect", lambda *a, **k: ws)
+    with TestClient(app) as c:
+        c.post("/api/auth/login", json={"pin": "0000"})
+        with c.websocket_connect("/api/voice/live") as b:
+            assert b.receive_json()["type"] == "ready"
+            assert b.receive_json()["type"] == "tool"
+            assert b.receive_json()["type"] == "brain"
+    resp = next(m for m in ws.sent if "toolResponse" in m)["toolResponse"]["functionResponses"][0]
+    assert resp["id"] == "b1" and resp["response"]["scheduling"] == "WHEN_IDLE"
+    decl = next(d for d in ws.sent[0]["setup"]["tools"][0]["functionDeclarations"] if d["name"] == "ask_brain")
+    assert decl["behavior"] == "NON_BLOCKING"
+    assert "context:" in ws.sent[0]["setup"]["systemInstruction"]["parts"][0]["text"]

@@ -24,6 +24,7 @@ GEMINI_WS = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelang
 
 ASK_BRAIN = {
     "name": "ask_brain",
+    "behavior": "NON_BLOCKING",  # the voice model keeps talking while Claude works
     "description": "Întreabă creierul principal (Claude) pentru orice e mai complicat: planificare, analiză de bani, "
                    "jurnal, rutine noi, sfaturi, orice nu poți face cu celelalte unelte. Primești textul de citit.",
     "schema": {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]},
@@ -39,24 +40,47 @@ def function_declarations(tools: list[dict]) -> list[dict]:
         decl = {"name": t["name"], "description": t["description"][:1000]}
         if schema.get("properties"):
             decl["parameters"] = schema
+        if t.get("behavior"):
+            decl["behavior"] = t["behavior"]
         out.append(decl)
     return out
 
 
-def system_prompt() -> str:
+def system_prompt(context: str = "") -> str:
     s = get_settings()
-    return PROMPT.read_text(encoding="utf-8").replace("{name}", s.assistant_name)
+    text = PROMPT.read_text(encoding="utf-8").replace("{name}", s.assistant_name)
+    return text + (f"\n\nCe știi acum despre {s.owner_name}:\n{context}" if context else "")
 
 
-LIVE_MODELS = ["gemini-2.5-flash-native-audio-latest", "gemini-3.8-live", "gemini-4-live"]
+def voice_context() -> str:
+    """Everything cheap and useful for small talk: today, open commitments, profile, recent memory.
+    Only callable inside the core (needs the database)."""
+    from app.agent.brain import context_line
+    from app.modules.memory import profile_snippet, recent_summaries
+    parts = [context_line(), profile_snippet()]
+    try:
+        parts.append(recent_summaries(2))
+    except Exception:
+        pass
+    return "\n".join(p for p in parts if p)[:6000]
 
 
-def setup_message(tools: list[dict], model: str | None = None, transcripts: bool = False) -> dict:
+def brain_response(call_id: str | None, name: str, text: str) -> dict:
+    """Result of a background ask_brain: spoken when the model is free, not cutting Sergiu off."""
+    return {"toolResponse": {"functionResponses": [
+        {"id": call_id, "name": name, "response": {"result": text, "scheduling": "WHEN_IDLE"}}]}}
+
+
+# gemini-live-1 is Google's stable Live model (Dec 2026); 2.5 native audio is a preview ending March 2027.
+LIVE_MODELS = ["gemini-live-1", "gemini-4-live", "gemini-3.8-live", "gemini-2.5-flash-native-audio-latest"]
+
+
+def setup_message(tools: list[dict], model: str | None = None, transcripts: bool = False, context: str = "") -> dict:
     s = get_settings()
     setup = {
         "model": f"models/{model or s.gemini_live_model}",
         "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {"languageCode": "ro-RO"}},
-        "systemInstruction": {"parts": [{"text": system_prompt()}]},
+        "systemInstruction": {"parts": [{"text": system_prompt(context)}]},
         "tools": [{"functionDeclarations": function_declarations(tools)}],
     }
     if transcripts:  # text of what was heard and said, shown on the voice page
@@ -70,16 +94,25 @@ class GeminiLive:
         self.idle_s = idle_s
         self.in_tokens = self.out_tokens = 0
         self.seconds = 0.0
+        self.waiting = 0  # background ask_brain calls still running
 
-    def setup_message(self, tools: list[dict], model: str | None = None, transcripts: bool = False) -> dict:
-        return setup_message(tools, model, transcripts)
+    def setup_message(self, tools: list[dict], model: str | None = None, transcripts: bool = False, context: str = "") -> dict:
+        return setup_message(tools, model, transcripts, context)
+
+    async def _brain(self, ws, fc: dict, run_tool: ToolRunner) -> None:
+        self.waiting += 1
+        try:
+            out = await run_tool("ask_brain", fc.get("args") or {})
+            await ws.send(json.dumps(brain_response(fc.get("id"), "ask_brain", out.get("message", ""))))
+        finally:
+            self.waiting -= 1
 
     def cost_micro(self) -> int:
         if self.in_tokens or self.out_tokens:
             return costs.realtime_micro(self.in_tokens, self.out_tokens)
         return costs.minutes_micro(self.seconds)
 
-    async def converse(self, io, tools: list[dict], run_tool: ToolRunner, budget_usd: float) -> None:
+    async def converse(self, io, tools: list[dict], run_tool: ToolRunner, budget_usd: float, context: str = "") -> None:
         s = get_settings()
         t0 = time.monotonic()
         last = time.monotonic()
@@ -87,7 +120,7 @@ class GeminiLive:
         io.start_stream_out(24000)
         try:
             async with websockets.connect(f"{GEMINI_WS}?key={s.gemini_api_key}", max_size=None) as ws:
-                await ws.send(json.dumps(self.setup_message(tools)))
+                await ws.send(json.dumps(self.setup_message(tools, context=context)))
                 while "setupComplete" not in json.loads(await ws.recv()):
                     pass
 
@@ -100,7 +133,7 @@ class GeminiLive:
                     while True:
                         await asyncio.sleep(0.5)
                         over = self.cost_micro() / 1e6 >= budget_usd
-                        if (not speaking and time.monotonic() - last > self.idle_s) or over:
+                        if (not speaking and not self.waiting and time.monotonic() - last > self.idle_s) or over:
                             await ws.close()
                             return
 
@@ -121,9 +154,13 @@ class GeminiLive:
                         if tc := msg.get("toolCall"):
                             res = []
                             for fc in tc.get("functionCalls", []):
+                                if fc["name"] == "ask_brain":
+                                    tasks.append(asyncio.create_task(self._brain(ws, fc, run_tool)))
+                                    continue
                                 out = await run_tool(fc["name"], fc.get("args") or {})
                                 res.append({"id": fc.get("id"), "name": fc["name"], "response": {"result": out}})
-                            await ws.send(json.dumps({"toolResponse": {"functionResponses": res}}))
+                            if res:
+                                await ws.send(json.dumps({"toolResponse": {"functionResponses": res}}))
                             last = time.monotonic()
                 finally:
                     for t in tasks:

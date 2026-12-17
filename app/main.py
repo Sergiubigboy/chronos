@@ -397,6 +397,12 @@ async def voice_models():
             "brain": "Claude" if (s.brain_enabled and (s.claude_code_oauth_token or s.anthropic_api_key)) else "offline"}
 
 
+@app.get("/api/voice/context")
+async def voice_context():
+    from app.voice.realtime import voice_context as ctx
+    return {"context": ctx()}
+
+
 @app.websocket("/api/voice/live")
 async def voice_live(socket: WebSocket):
     if not _ok_cookie_ws(socket):

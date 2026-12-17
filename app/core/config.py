@@ -65,7 +65,7 @@ class Settings(BaseSettings):
     voice_enabled: bool = False
     voice_realtime: str = "gemini"  # gemini | openai | none (fallback pipeline)
     gemini_api_key: str = ""
-    gemini_live_model: str = "gemini-2.5-flash-native-audio-latest"  # also works: gemini-3.8-live, gemini-4-live
+    gemini_live_model: str = "gemini-live-1"  # stable; also: gemini-4-live, gemini-3.8-live
     openai_api_key: str = ""
     tts_provider: str = "azure"  # azure | openai | sim
     tts_api_key: str = ""

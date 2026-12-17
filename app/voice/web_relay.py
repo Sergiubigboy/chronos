@@ -58,10 +58,17 @@ async def relay(browser: WebSocket, model: str | None = None) -> None:
     charged = 0
     try:
         async with websockets.connect(f"{realtime.GEMINI_WS}?key={s.gemini_api_key}", max_size=None) as gem:
-            await gem.send(json.dumps(realtime.setup_message(tools, model, transcripts=True)))
+            await gem.send(json.dumps(realtime.setup_message(tools, model, transcripts=True, context=realtime.voice_context())))
             while "setupComplete" not in json.loads(await gem.recv()):
                 pass
             await browser.send_json({"type": "ready", "model": model, "tools": len(tools) + 1})
+
+            background: set[asyncio.Task] = set()
+
+            async def ask_in_background(fc: dict) -> None:
+                out = await run_tool("ask_brain", fc.get("args") or {})
+                await browser.send_json({"type": "brain", "text": out.get("message", "")})
+                await gem.send(json.dumps(realtime.brain_response(fc.get("id"), "ask_brain", out.get("message", ""))))
 
             async def upstream():
                 while True:
@@ -107,15 +114,19 @@ async def relay(browser: WebSocket, model: str | None = None) -> None:
                         res = []
                         for fc in tc.get("functionCalls", []):
                             await browser.send_json({"type": "tool", "name": fc["name"], "args": fc.get("args") or {}})
+                            if fc["name"] == "ask_brain":  # Claude works in the background, the voice keeps talking
+                                background.add(asyncio.create_task(ask_in_background(fc)))
+                                continue
                             out = await run_tool(fc["name"], fc.get("args") or {})
                             res.append({"id": fc.get("id"), "name": fc["name"], "response": {"result": out}})
-                        await gem.send(json.dumps({"toolResponse": {"functionResponses": res}}))
+                        if res:
+                            await gem.send(json.dumps({"toolResponse": {"functionResponses": res}}))
                     if m.get("goAway"):
                         await browser.send_json({"type": "error", "message": "Sesiunea s-a terminat (limita Google). Pornește din nou."})
 
             tasks = [asyncio.create_task(upstream()), asyncio.create_task(downstream())]
             done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            for t in pending:
+            for t in [*pending, *background]:
                 t.cancel()
             for t in done:
                 if t.exception() and not isinstance(t.exception(), (WebSocketDisconnect, websockets.ConnectionClosed)):

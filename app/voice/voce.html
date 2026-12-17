@@ -134,6 +134,7 @@ async function start() {
     else if (e.type === "heard") { saidEl = null; heardEl = heardEl || add("msg me", ""); heardEl.textContent += e.text; heardEl.scrollIntoView({block: "end"}); }
     else if (e.type === "said") { heardEl = null; saidEl = saidEl || add("msg ai", ""); saidEl.textContent += e.text; saidEl.scrollIntoView({block: "end"}); }
     else if (e.type === "tool") { add("tool", `⚙ ${e.name} ${JSON.stringify(e.args)}`); state(`Lucrez: ${e.name}`); }
+    else if (e.type === "brain") { add("tool", "✓ creierul a răspuns"); }
     else if (e.type === "interrupted") { flush(); saidEl = null; add("sys", "m-ai întrerupt"); state("Te ascult…"); }
     else if (e.type === "turn") { heardEl = null; saidEl = null; }
     else if (e.type === "cost") { $("info").textContent = `${brainNote()} · voce azi ${e.usd.toFixed(3)} $`; }

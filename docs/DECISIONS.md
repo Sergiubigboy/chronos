@@ -59,5 +59,12 @@ Assumptions taken while building without asking (BRIEF rule 2). Newest at the bo
     sessions are resumed for follow-ups, results arrive on Telegram. Off by default.
 22. **Old `.env` names** (`TELEGRAM_CHAT_ID`, `WLED_IP_MAIN/FLOOR`, full HA service URL) are accepted so the
     old file can be pasted. Several WLED strips are driven together.
-23. **Gemini Live model** default `gemini-2.5-flash-native-audio-latest`, verified 17 Dec with a real session
-    (setup, tool call, 24 kHz audio back). `gemini-3.8-live` and `gemini-4-live` also work.
+23. **Gemini Live model** default `gemini-live-1` (Google's stable Live model; 2.5 native audio is a preview
+    with shutdown 31 Mar 2027). Verified 17 Dec with real sessions. `gemini-4-live`, `gemini-3.8-live` also work.
+24. **Voice = Gemini talks, Claude thinks** (Sergiu, 17 Dec). The voice model gets the day's context at session
+    start and does small talk and fast tools itself. `ask_brain` is declared NON_BLOCKING: Claude runs in the
+    background while the voice says "stai să mă uit" and keeps talking; the answer comes back with
+    scheduling WHEN_IDLE so it never cuts Sergiu off. The prompt forbids stating numbers before the answer
+    arrives (in tests, the 2.5 model invented a sum; gemini-live-1 waited correctly).
+25. **Voice in the browser** (`/voce`) for laptop and phone: the browser does echo cancellation, so barge-in
+    works on speakers; the core relays audio and keeps the API key. Python 3.10+ supported for laptops.

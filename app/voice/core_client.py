@@ -34,6 +34,15 @@ class Core:
         r.raise_for_status()
         return r.json()
 
+    async def voice_context(self) -> str:
+        try:
+            r = await self.c.get("/api/voice/context")
+            r.raise_for_status()
+            return r.json().get("context", "")
+        except Exception:
+            log.exception("voice context")
+            return ""
+
     async def usage(self) -> dict:
         return await self.tool("system_usage")
 

@@ -76,7 +76,7 @@ class VoiceLoop:
                 if left > 0:
                     try:
                         tools = await self.core.fast_tools()
-                        await rt.converse(self.io, tools, self.run_tool, left)
+                        await rt.converse(self.io, tools, self.run_tool, left, await self.core.voice_context())
                     finally:
                         await self.core.add_cost("voice", rt.cost_micro())
                         await self.core.tool("system_usage_add", {"kind": "voice_seconds", "amount": int(rt.seconds)})

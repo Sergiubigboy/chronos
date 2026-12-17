@@ -18,7 +18,7 @@ Pe scurt: Kairo e construit de la zero în repo-ul `chronos`, pe branch-ul `main
 
 **Casă.** LED-uri WLED, Home Assistant (aer condiționat, prezență la birou), muzică pe boxa Google. Muzica merge întâi prin Music Assistant, iar dacă nu merge, prin vechiul truc Google Assistant: „play … on Sergiu speaker”. Mai ai vremea (Open-Meteo) și autobuzele (GTFS de la transportlocal.ro), cu „când să plec ca să ajung la 18”.
 
-**Site (PWA).** Merge pe telefon și pe desktop, are temă închisă și deschisă, adăugare rapidă cu butonul portocaliu și se actualizează live. Îl poți instala pe ecranul telefonului din „Add to Home Screen”.
+**Site (PWA).** Merge pe telefon și pe desktop, are temă închisă și deschisă, adăugare rapidă cu butonul verde și se actualizează live. Îl poți instala pe ecranul telefonului din „Add to Home Screen”.
 
 **Voce.** Cuvânt de trezire, apoi conversație live (Gemini Live) cu uneltele rapide plus `ask_brain` pentru restul. Dacă nu e cheie Gemini sau s-a atins limita zilei, merge pe varianta de rezervă: transcriere → Claude → TTS. Microfonul e oprit cât vorbește boxa. Limitele de cost pe zi se pot schimba din Setări.
 
@@ -92,7 +92,7 @@ Ca să încerci vocea și site-ul pe laptop:
    git clone -b main https://github.com/sergiubigboy/chronos.git
    ```
 3. Dublu-click pe `chronos\deploy\laptop.bat`. Prima dată îți cere cheia Gemini și, opțional, tokenul Claude. Apoi pornește Kairo și deschide singur pagina de voce (`http://localhost:8420/?voce=1`), unde intri cu PIN-ul 0000.
-4. Apeși pe cercul portocaliu și vorbești liber. Îl poți întrerupe oricând, iar pe ecran vezi ce a auzit și ce a răspuns. Merge și cu boxele laptopului, pentru că browserul anulează ecoul. La „detalii” vezi și schimbi modelul de voce.
+4. Apeși pe cercul verde și vorbești liber. Îl poți întrerupe oricând, iar pe ecran vezi ce a auzit și ce a răspuns. Merge și cu boxele laptopului, pentru că browserul anulează ecoul. La „detalii” vezi și schimbi modelul de voce.
 
 Verificare: `.venv\Scripts\python -m app.diag` spune ce merge (LED-uri, Home Assistant, muzică, Gemini, Claude), iar `python scripts\e2e.py` face o conversație de test cap-coadă pe o copie goală a datelor.
 

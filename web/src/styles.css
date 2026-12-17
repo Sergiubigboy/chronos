@@ -8,9 +8,9 @@
   --text: oklch(0.94 0.008 85);
   --muted: oklch(0.70 0.01 80);
   --faint: oklch(0.52 0.01 80);
-  --signal: oklch(0.72 0.19 48);
-  --signal-ink: oklch(0.18 0.02 48);
-  --signal-soft: oklch(0.72 0.19 48 / 0.14);
+  --signal: oklch(0.74 0.18 150);
+  --signal-ink: oklch(0.18 0.03 150);
+  --signal-soft: oklch(0.74 0.18 150 / 0.14);
   --good: oklch(0.80 0.10 150);
   --bad: oklch(0.70 0.15 25);
 
@@ -34,9 +34,9 @@
   --text: oklch(0.21 0.01 75);
   --muted: oklch(0.47 0.012 75);
   --faint: oklch(0.62 0.01 75);
-  --signal: oklch(0.62 0.2 42);
+  --signal: oklch(0.56 0.14 150);
   --signal-ink: oklch(0.99 0.01 85);
-  --signal-soft: oklch(0.62 0.2 42 / 0.12);
+  --signal-soft: oklch(0.56 0.14 150 / 0.12);
   --good: oklch(0.52 0.12 150);
   --bad: oklch(0.55 0.17 25);
   color-scheme: light;
@@ -98,7 +98,7 @@ a { color: inherit; }
 .tab-talk {
   justify-self: center; width: 58px; height: 58px; margin-top: -14px; border-radius: 999px; border: 0;
   background: var(--signal); color: var(--signal-ink); display: grid; place-items: center; touch-action: manipulation;
-  box-shadow: 0 0 0 5px var(--bg), 0 8px 22px -6px oklch(0.72 0.19 48 / 0.6);
+  box-shadow: 0 0 0 5px var(--bg), 0 8px 22px -6px color-mix(in oklch, var(--signal) 60%, transparent);
   transition: transform 160ms var(--ease); -webkit-user-select: none; user-select: none;
 }
 .tab-talk:active { transform: scale(0.92); }

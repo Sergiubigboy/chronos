@@ -1,5 +1,5 @@
 // Minimal offline shell: cache the app files, network-first for the API.
-const CACHE = "kairo-v2";
+const CACHE = "kairo-v3";
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/manifest.webmanifest"])));
   self.skipWaiting();

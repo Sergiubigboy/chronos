@@ -14,7 +14,7 @@
 
 ## Direction: "desk instrument"
 The app is the screen of the Chronos object on the desk. Matte warm-charcoal surface, hairline rules instead of cards,
-numbers as the heroes, one orange signal that means **now / act**.
+numbers as the heroes, one green signal that means **now / act**.
 
 ### Colour (OKLCH, tinted neutrals – never pure black/white)
 | role | dark (default) | light |
@@ -25,12 +25,12 @@ numbers as the heroes, one orange signal that means **now / act**.
 | `--text` | `oklch(0.94 0.008 85)` | `oklch(0.21 0.01 75)` |
 | `--muted` | `oklch(0.70 0.01 80)` | `oklch(0.47 0.012 75)` |
 | `--faint` | `oklch(0.52 0.01 80)` | `oklch(0.62 0.01 75)` |
-| `--signal` accent (now, primary action) | `oklch(0.72 0.19 48)` | `oklch(0.62 0.2 42)` |
+| `--signal` accent (now, primary action) | `oklch(0.74 0.18 150)` | `oklch(0.56 0.14 150)` |
 | `--good` (only for "done" ticks and positive deltas) | `oklch(0.80 0.10 150)` | `oklch(0.52 0.12 150)` |
 | `--bad` (only for "missed" and over-budget) | `oklch(0.70 0.15 25)` | `oklch(0.55 0.17 25)` |
 
 The signal colour is used for exactly: the current-time marker, the active plan, the primary button, the focused
-tab. Nothing else is orange.
+tab. Nothing else uses the signal green (`--good` is the softer, desaturated green for ticks only).
 
 ### Type
 * **IBM Plex Sans** (400/500/600) – UI and reading. Industrial, has Romanian diacritics, not the default AI face.
@@ -62,7 +62,7 @@ tab. Nothing else is orange.
 
 ### Signature element
 **The day rail**: a horizontal 24-hour ruler under the clock on *Azi* (ticks every hour, labels every 6), with the
-orange now-marker and small marks for the day's plans.
+green now-marker and small marks for the day's plans.
 
 ### Avoid (checked in critique)
 Purple gradients, glass, emoji as icons, generic card grids, big shadows, marketing copy, decorative 3D.

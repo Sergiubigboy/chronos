@@ -26,6 +26,8 @@ async def handle(data: str, channel: str = "telegram") -> str:
         return (await call("habits_forget", {"id": int(rest)}, ctx))["message"]
     if kind == "dev_ok":
         return (await call("dev_approve", {"job": rest}, ctx))["message"]
+    if kind == "dev_undo":
+        return (await call("dev_undo", {"job": rest}, ctx))["message"]
     if kind == "dev_no":
         return (await call("dev_reject", {"job": rest}, ctx))["message"]
     if kind == "undo":

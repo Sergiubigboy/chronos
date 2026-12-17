@@ -16,6 +16,8 @@ def sims():
     w, h = wled.SimWLED(), home_assistant.SimHA()
     wled.set_wled(w)
     home_assistant.set_ha(h)
+    from app.integrations import music
+    music._caps = None
     yield w, h
     wled.set_wled(None)
     home_assistant.set_ha(None)
@@ -45,9 +47,11 @@ async def test_wake_up_from_one_sentence(fresh_env, sims):
 
 async def test_music_falls_back_to_google_assistant(fresh_env, sims):
     _, h = sims
+    from app.integrations import music
+    music._caps = None
     h.fail_services.add("music_assistant.play_media")
     r = await call("home_music_play", {"query": "Daft Punk"})
-    assert r["ok"] and "rezervă" in r["backend"]
+    assert r["ok"] and r["backend"] == "Google Assistant"
     assert h.calls[-1] == {"service": "google_assistant_sdk.send_text_command", "data": {"command": "play Daft Punk on Sergiu speaker"}}
 
 
@@ -133,3 +137,38 @@ async def test_wled_group_survives_one_offline_strip():
     g = wled.WLEDGroup([])
     g.strips = [Down(), Ok()]
     assert (await g.set(on=True)) == {"on": True}
+
+
+async def test_lights_color_drops_effect_and_palette(fresh_env, sims):
+    w, _ = sims
+    w.fx, w.pal = 65, 13  # an effect with a palette running: a bare colour change used to be invisible
+    r = await call("home_lights", {"color": "roșu"})
+    assert r["ok"] and w.fx == 0 and w.pal == 0 and list(w.rgb) == [255, 0, 0] and w.on
+
+
+async def test_lights_effects_by_name_and_moods(fresh_env, sims):
+    w, _ = sims
+    r = await call("home_lights", {"effect": "pacifica", "palette": "ocean", "brightness": 50})
+    assert r["ok"] and wled.SIM_EFFECTS[w.fx] == "Pacifica" and wled.SIM_PALETTES[w.pal] == "Ocean"
+    assert w.sx == 60  # slow by default
+    assert "Pacifica" in r["message"]
+    r = await call("home_lights_mood", {"mood": "pădure"})
+    assert r["ok"] and wled.SIM_EFFECTS[w.fx] == "Lake"
+    r = await call("home_lights", {"effect": "nu-exista"})
+    assert not r["ok"]
+    opts = await call("home_lights_options", {})
+    assert "Strobe" in opts["harsh"] and "Colorwaves" in opts["smooth"]
+
+
+async def test_music_picks_a_backend_that_exists(fresh_env, sims):
+    from app.integrations import music
+    _, h = sims
+    music._caps = None
+
+    async def only_ga():
+        return {"google_assistant_sdk": ["send_text_command"], "media_player": ["volume_set"]}
+    h.services = only_ga
+    r = await music.play("lofi")
+    assert r["ok"] and r["backend"] == "Google Assistant"
+    assert h.calls[-1]["service"] == "google_assistant_sdk.send_text_command"
+    music._caps = None

@@ -69,7 +69,10 @@ async def lifespan(app: FastAPI):
     if not getattr(app.state, "no_scheduler", False):
         sched.start()
     app.state.scheduler = sched
+    from app.modules import dev
+    after = asyncio.create_task(dev.after_start())
     yield
+    after.cancel()
     await sched.stop()
     from app.agent.brain import brain
     await brain.close()

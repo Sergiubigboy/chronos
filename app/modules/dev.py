@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import shutil
+import sys
 from pathlib import Path
 
 import httpx
@@ -21,11 +22,13 @@ import httpx
 from app.core import clock
 from app.core.config import ROOT, get_settings
 from app.core.db import get_db
+from app.core import prefs
 from app.core.notify import send
 from app.core.tools import ToolError, tool
 
 log = logging.getLogger("kairo.dev")
 FORBIDDEN = ("data/", ".env")
+RESTART_CODE = 75  # exit code that tells app.run to start Kairo again
 
 
 async def sh(*args: str, cwd: Path | str = ROOT, env: dict | None = None, timeout: int = 900) -> tuple[int, str]:
@@ -49,34 +52,91 @@ def _save_job(job: dict) -> None:
     get_db().kv_set("dev.jobs", dict(list(jobs.items())[-20:]))
 
 
+def claude_cli() -> str:
+    """The Claude Code CLI: the installed one, else the copy bundled inside the claude-agent-sdk package
+    (so a laptop without Node/Claude Code still works)."""
+    found = shutil.which("claude")
+    if found:
+        return found
+    try:
+        import claude_agent_sdk
+        base = Path(claude_agent_sdk.__file__).parent / "_bundled"
+        for name in ("claude.exe", "claude"):
+            if (base / name).exists():
+                return str(base / name)
+    except ImportError:
+        pass
+    return "claude"
+
+
 def _safe_env() -> dict:
     s = get_settings()
-    keep = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "USER", "TERM")}
+    keep = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "USER", "TERM", "SYSTEMROOT", "USERPROFILE",
+                                                        "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "COMSPEC", "PATHEXT")}
+    # the venv first, so `python` inside the coding agent is the one with Kairo's dependencies
+    keep["PATH"] = os.path.dirname(sys.executable) + os.pathsep + keep.get("PATH", "")
     if s.claude_code_oauth_token:
         keep["CLAUDE_CODE_OAUTH_TOKEN"] = s.claude_code_oauth_token
+    if s.anthropic_api_key:
+        keep["ANTHROPIC_API_KEY"] = s.anthropic_api_key
     return keep
 
 
+GUIDE = ("Ești în modul dev al asistentului Kairo (repo-ul lui: FastAPI în app/, site React în web/src, "
+         "teste în tests/). Cerere de la Sergiu: {request}\n"
+         "Fă schimbarea completă și curată, cum ar face-o un dezvoltator bun; dacă cererea cere o unealtă nouă, "
+         "adaug-o în app/modules cu @tool și un test. Textele din aplicație în română. "
+         "Rulează `python -m pytest -q` (și `npx tsc -b` în web/ dacă ai atins site-ul și există web/node_modules). "
+         "Nu atinge data/ sau .env, nu face git push. La final scrie un rezumat de 2-3 rânduri în română, pentru Sergiu.")
+
+
 class DevOps:
-    """Overridable in tests: how to run the coding agent, restart the service and check health."""
+    """Overridable in tests: how to run the coding agent, build, restart, check health and push."""
 
     async def code(self, worktree: Path, request: str) -> tuple[int, str]:
         settings = {"permissions": {"deny": ["Read(../**)", "Edit(../**)", "Read(**/.env)", "Read(**/data/**)",
-                                             "Bash(curl:*)", "Bash(git push:*)"]}}
+                                             "Bash(curl:*)", "Bash(git push:*)", "Bash(sudo:*)"]}}
         (worktree / ".claude").mkdir(exist_ok=True)
         (worktree / ".claude" / "settings.local.json").write_text(json.dumps(settings))
-        prompt = (f"Ești în modul dev al asistentului Kairo (repo-ul lui). Cerere de la Sergiu: {request}\n"
-                  "Fă schimbarea minimă, adaugă/actualizează teste, rulează `python -m pytest -q`. Nu atinge data/ sau .env. "
-                  "La final scrie un rezumat de 2-3 rânduri în română.")
-        return await sh("claude", "-p", prompt, "--permission-mode", "acceptEdits",
-                        "--allowedTools", "Read,Edit,Write,Glob,Grep,Bash(python -m pytest:*),Bash(npm run build:*)",
+        nm = Path(get_settings().dev_repo or ROOT) / "web" / "node_modules"
+        if nm.exists() and not (worktree / "web" / "node_modules").exists():
+            try:  # lets the agent type-check the site; a junction/symlink, nothing is copied
+                os.symlink(nm, worktree / "web" / "node_modules", target_is_directory=True)
+            except OSError:
+                pass
+        return await sh(claude_cli(), "-p", GUIDE.format(request=request), "--permission-mode", "acceptEdits",
+                        "--allowedTools", "Read,Edit,Write,Glob,Grep,Bash(python -m pytest:*),Bash(npx tsc:*),"
+                        "Bash(npm run build:*),Bash(git status:*),Bash(git diff:*),WebSearch,WebFetch",
                         cwd=worktree, env=_safe_env(), timeout=1800)
 
     async def test(self, worktree: Path) -> tuple[int, str]:
-        return await sh("python", "-m", "pytest", "-q", "-x", cwd=worktree, env={**_safe_env(), "BRAIN_ENABLED": "false"})
+        return await sh(sys.executable, "-m", "pytest", "-q", "-x", cwd=worktree,
+                        env={**_safe_env(), "BRAIN_ENABLED": "false", "KAIRO_ENV_FILE": os.devnull})
+
+    async def build(self, repo: Path) -> tuple[int, str]:
+        npm = shutil.which("npm")
+        if not npm:
+            return 0, "fără npm: site-ul nu se reconstruiește"
+        web = repo / "web"
+        if not (web / "node_modules").exists():
+            rc, out = await sh(npm, "ci", "--silent", cwd=web, env=dict(os.environ), timeout=900)
+            if rc:
+                return rc, out
+        return await sh(npm, "run", "build", "--silent", cwd=web, env=dict(os.environ), timeout=900)
+
+    @property
+    def launcher(self) -> bool:
+        """True when Kairo runs under `python -m app.run`, which restarts it and rolls back a crash."""
+        return bool(os.environ.get("KAIRO_LAUNCHER"))
 
     async def restart(self) -> tuple[int, str]:
+        if self.launcher:
+            asyncio.get_running_loop().call_later(1.5, os._exit, RESTART_CODE)
+            return 0, "later"
         return await sh("sudo", "systemctl", "restart", get_settings().dev_service_name, timeout=60)
+
+    async def push(self, repo: Path) -> tuple[int, str]:
+        return await sh("git", "push", "origin", "HEAD", cwd=repo, env=dict(os.environ), timeout=120)
 
     async def healthy(self) -> bool:
         for _ in range(20):
@@ -122,12 +182,18 @@ async def _run(job: dict) -> None:
         job["diff"] = diff[:20000]
         job["status"] = "awaiting_approval" if rc == 0 else "tests_failed"
         _save_job(job)
-        if rc == 0:
-            send(f"🛠 Modul dev – „{job['request']}”\n{job['summary'][-500:]}\n\n{stat[-700:]}\nTestele trec. Aplic?",
-                 buttons=[[{"text": "Da, aplică", "data": f"dev_ok:{job['id']}"}, {"text": "Nu", "data": f"dev_no:{job['id']}"}]],
-                 kind="dev")
-        else:
-            send(f"🛠 Modul dev: testele pică pentru „{job['request']}”, nu aplic.\n{tout[-500:]}", kind="dev")
+        if rc != 0:
+            send(f"🛠 Testele pică pentru „{job['request']}”, așa că n-am aplicat nimic.\n{tout[-500:]}", kind="dev")
+            return
+        if prefs.get("dev_auto_apply"):
+            r = await approve(job["id"])
+            job.update(_jobs()[job["id"]])  # approve saved its own copy; don't overwrite it below
+            if not r.get("deferred"):
+                send(f"🛠 {job['request']}\n{job['summary'][-500:]}\n\n{r['message']}", kind="dev", buttons=UNDO)
+            return
+        send(f"🛠 Modul dev – „{job['request']}”\n{job['summary'][-500:]}\n\n{stat[-700:]}\nTestele trec. Aplic?",
+             buttons=[[{"text": "Da, aplică", "data": f"dev_ok:{job['id']}"}, {"text": "Nu", "data": f"dev_no:{job['id']}"}]],
+             kind="dev")
     except Exception as e:  # noqa: BLE001
         job.update(status="error", error=str(e)[:500])
         send(f"Modul dev a dat eroare: {e}")
@@ -135,23 +201,90 @@ async def _run(job: dict) -> None:
         _save_job(job)
 
 
-@tool("dev_request", "Modul dev: cere o schimbare în codul asistentului (UI, categorii, comportament). Lucrează pe un branch, "
-      "rulează testele și cere aprobare înainte să aplice.", {"request": {"type": "string"}}, required=["request"])
+UNDO = [[{"text": "Anulează schimbarea", "data": "dev_undo:last"}]]
+
+
+@tool("dev_request", "Schimbă codul lui Kairo (site, culori, pagini, comportament, unelte noi). Claude Code lucrează pe un "
+      "branch separat, rulează testele, apoi aplică singur (sau cere „da”, după setare), reconstruiește site-ul, repornește "
+      "dacă trebuie și salvează pe GitHub. Dacă repornirea pică, revine singur. Se poate anula cu dev_undo.",
+      {"request": {"type": "string", "description": "ce trebuie schimbat, cu toate detaliile spuse de Sergiu"}},
+      required=["request"])
 async def request(request: str) -> dict:
     s = get_settings()
     if not s.dev_mode_enabled:
         raise ToolError("Modul dev e oprit (DEV_MODE_ENABLED=false în .env).")
     if not shutil.which("git"):
         raise ToolError("Nu am git pe sistem.")
+    if not (s.claude_code_oauth_token or s.anthropic_api_key or shutil.which("claude")):
+        raise ToolError("Ca să-mi schimb codul am nevoie de tokenul Claude (CLAUDE_CODE_OAUTH_TOKEN în .env, din `claude setup-token`).")
     jid = clock.now().strftime("%Y%m%d%H%M%S")
-    job = {"id": jid, "request": request, "branch": f"dev/{jid}", "repo": str(ROOT), "status": "queued",
+    job = {"id": jid, "request": request, "branch": f"dev/{jid}", "repo": str(s.dev_repo or ROOT), "status": "queued",
            "created": clock.iso(clock.now())}
     _save_job(job)
     asyncio.create_task(_run(job))
-    return {"message": "Lucrez la schimbare pe un branch separat. Îți trimit diff-ul și rezultatul testelor.", "job": jid}
+    return {"message": "M-am apucat. Durează câteva minute; îți spun când e gata.", "job": jid}
 
 
-@tool("dev_approve", "Aplică (merge + repornire) o schimbare din modul dev, după aprobarea lui Sergiu. Revine automat dacă pică.",
+async def _changed(repo: Path, a: str, b: str = "HEAD") -> list[str]:
+    _, out = await sh("git", "diff", "--name-only", a, b, cwd=repo)
+    return [f for f in out.split() if f]
+
+
+def _marker() -> Path:
+    return get_settings().data_dir / "dev_pending.json"
+
+
+async def _deploy(j: dict, prev: str, verb: str) -> dict:
+    """After HEAD moved (merge or revert): rebuild the site if needed, restart if Python changed, push."""
+    repo = Path(j["repo"])
+    changed = await _changed(repo, prev)
+    j["changed"] = changed[:50]
+    if any(f.startswith("web/") for f in changed) and hasattr(ops, "build"):
+        rc, out = await ops.build(repo)
+        if rc:
+            await sh("git", "reset", "--hard", prev, cwd=repo)
+            await ops.build(repo)
+            j["status"] = "build_failed"
+            _save_job(j)
+            return {"ok": False, "message": f"Site-ul nu s-a construit, așa că am revenit la ce era.\n{out[-300:]}"}
+    needs_restart = any(not f.startswith(("web/", "docs/", "tests/")) and not f.endswith(".md") for f in changed)
+    if not needs_restart:
+        j["status"] = "applied" if verb == "apply" else "undone"
+        _save_job(j)
+        pushed = await _push(repo)
+        return {"message": ("Gata, e aplicat. Reîncarcă pagina." if verb == "apply" else "Am anulat. Reîncarcă pagina.") + pushed}
+    if getattr(ops, "launcher", False):
+        _marker().write_text(json.dumps({"job": j["id"], "previous": prev, "verb": verb}))
+        j["status"] = "restarting"
+        _save_job(j)
+        await ops.restart()
+        return {"message": "Gata în cod; repornesc acum (câteva secunde). Dacă nu pornește, revin singur la ce era.",
+                "deferred": True}
+    j["status"] = "restarting"
+    _save_job(j)
+    await ops.restart()
+    if await ops.healthy():
+        j["status"] = "applied" if verb == "apply" else "undone"
+        _save_job(j)
+        pushed = await _push(repo)
+        return {"message": ("Aplicat și repornit. Totul merge." if verb == "apply" else "Am anulat și repornit.") + pushed}
+    await sh("git", "reset", "--hard", prev, cwd=repo)
+    await ops.restart()
+    ok = await ops.healthy()
+    j["status"] = "rolled_back"
+    _save_job(j)
+    return {"ok": False, "message": "După repornire health check-ul a picat, așa că am revenit la versiunea anterioară"
+                                   + (" (merge din nou)." if ok else " – dar nici ea nu răspunde; verifică pe Pi.")}
+
+
+async def _push(repo: Path) -> str:
+    if not prefs.get("dev_auto_push") or not hasattr(ops, "push"):
+        return ""
+    rc, out = await ops.push(repo)
+    return " Salvat și pe GitHub." if rc == 0 else f" (Pe GitHub n-am putut salva: {out.strip().splitlines()[-1][:150] if out.strip() else rc}.)"
+
+
+@tool("dev_approve", "Aplică o schimbare din modul dev care așteaptă „da”. Revine automat dacă pică.",
       {"job": {"type": "string"}}, required=["job"])
 async def approve(job: str) -> dict:
     j = _jobs().get(job)
@@ -166,22 +299,66 @@ async def approve(job: str) -> dict:
         if rc:
             await sh("git", "merge", "--abort", cwd=repo)
             raise ToolError(f"Merge eșuat: {out[-300:]}")
-    j.update(status="restarting", previous=prev)
+    _, head = await sh("git", "rev-parse", "HEAD", cwd=repo)
+    j.update(previous=prev, head=head.strip())
     _save_job(j)
-    await ops.restart()
-    if await ops.healthy():
-        j["status"] = "applied"
-        _save_job(j)
+    r = await _deploy(j, prev, "apply")
+    if not r.get("deferred"):
         await _cleanup(j)
-        return {"message": "Aplicat și repornit. Totul merge."}
-    await sh("git", "reset", "--hard", prev, cwd=repo)
-    await ops.restart()
-    ok = await ops.healthy()
-    j["status"] = "rolled_back"
+    return r
+
+
+@tool("dev_undo", "Anulează ultima schimbare de cod aplicată (sau una anume, după id): o întoarce, reconstruiește, "
+      "repornește și salvează pe GitHub.", {"job": {"type": "string", "description": "id; gol = ultima"}})
+async def undo(job: str | None = None) -> dict:
+    jobs = _jobs()
+    if job and job != "last":
+        j = jobs.get(job)
+    else:
+        j = next((x for x in reversed(list(jobs.values())) if x.get("status") == "applied"), None)
+    if not j or j.get("status") != "applied" or not j.get("previous") or not j.get("head"):
+        raise ToolError("Nu am o schimbare aplicată de anulat.")
+    repo = Path(j["repo"])
+    _, prev = await sh("git", "rev-parse", "HEAD", cwd=repo)
+    prev = prev.strip()
+    rc, out = await sh("git", "-c", "user.name=Kairo", "-c", "user.email=kairo@localhost", "revert", "--no-edit",
+                       f"{j['previous']}..{j['head']}", cwd=repo)
+    if rc:
+        await sh("git", "revert", "--abort", cwd=repo)
+        raise ToolError(f"Nu pot anula automat (s-au schimbat lucruri peste ea): {out[-200:]}")
+    return await _deploy(j, prev, "undo")
+
+
+async def after_start() -> None:
+    """Called once Kairo is up again after a dev restart: report, push, and keep the rollback marker a bit longer
+    so a crash in the first minute still rolls back (the launcher does that)."""
+    data = get_settings().data_dir
+    rb = data / "dev_rolled_back.json"
+    if rb.exists():
+        info = json.loads(rb.read_text() or "{}")
+        rb.unlink()
+        j = _jobs().get(info.get("job", ""))
+        if j:
+            j["status"] = "rolled_back"
+            _save_job(j)
+        send("🛠 Schimbarea a stricat pornirea, așa că am revenit singur la versiunea de dinainte. Merge din nou.", kind="dev")
+    m = _marker()
+    if not m.exists():
+        return
+    info = json.loads(m.read_text() or "{}")
+    j = _jobs().get(info.get("job", ""))
+    await asyncio.sleep(45)
+    if m.exists():
+        m.unlink()
+    if not j:
+        return
+    j["status"] = "applied" if info.get("verb") == "apply" else "undone"
     _save_job(j)
     await _cleanup(j)
-    return {"ok": False, "message": "După repornire health check-ul a picat, așa că am revenit la versiunea anterioară"
-                                   + (" (merge din nou)." if ok else " – dar nici ea nu răspunde; verifică pe Pi.")}
+    pushed = await _push(Path(j["repo"]))
+    text = (f"🛠 Gata: {j['request']}\n{j.get('summary', '')[-400:]}" if info.get("verb") == "apply"
+            else f"🛠 Am anulat: {j['request']}") + pushed
+    send(text, kind="dev", buttons=UNDO if info.get("verb") == "apply" else None)
 
 
 @tool("dev_reject", "Renunță la o schimbare din modul dev.", {"job": {"type": "string"}}, required=["job"])

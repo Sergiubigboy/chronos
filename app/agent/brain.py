@@ -56,6 +56,10 @@ def usage_get(kind: str, day: str | None = None) -> int:
 
 # ── Claude backend ───────────────────────────────────────────────────
 
+# Claude Code's own tools the brain may use besides Kairo's: the web. Code changes go through dev_request
+# (worktree + tests + automatic rollback), never by editing the running checkout directly.
+BUILTIN_TOOLS = ("WebSearch", "WebFetch")
+
 class ClaudeBackend:
     def __init__(self) -> None:
         self.client = None
@@ -95,8 +99,8 @@ class ClaudeBackend:
             .replace("Tonul acum: {tone}.", "Tonul și ora curentă vin în fiecare mesaj, în [context].")
             .replace("Acum: {now}. ", ""),
             mcp_servers={"kairo": self._server()},
-            allowed_tools=[f"mcp__kairo__{n}" for n in toolreg.REGISTRY],
-            tools=[],
+            allowed_tools=[f"mcp__kairo__{n}" for n in toolreg.REGISTRY] + list(BUILTIN_TOOLS),
+            tools=list(BUILTIN_TOOLS),
             permission_mode="bypassPermissions",
             model=s.brain_model or None,
             cwd=str(workdir),
@@ -215,6 +219,15 @@ class Brain:
             data, mime = images[0]
             res = journal.add_photo(data, mime.split("/")[-1].replace("jpeg", "jpg"), caption=text)
             return Reply(res["message"] + " (fără creier nu pot estima calorii; scrie-mi „am mâncat … ~600 kcal”).", via="offline")
+        if text:  # still note what he did or promised, with the deterministic reader
+            from app.agent import observe
+            done = []
+            for name, args in observe.read(text):
+                res = await toolreg.call(name, args, toolreg.ToolContext(channel=channel))
+                if res.get("ok", True):
+                    done.append(res["message"].rstrip("."))
+            if done:
+                return Reply("; ".join(done) + ".", via="quick")
         return Reply("Creierul (Claude) nu e conectat acum, dar notez direct fraze simple: „am dat 45 pe filament”, "
                      "„am vândut X cu 120”, „jurnal: …”, „cântăresc 73 kg”, „anulează”.", via="offline")
 

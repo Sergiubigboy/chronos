@@ -22,9 +22,22 @@ DID = re.compile(r"^(?:(?:azi|ieri|aseară|aseara|dimineață|dimineata)\s*,?\s*
                  r"(fost la|mers la|dus la|ținut|tinut|terminat|printat|alergat|lucrat la|antrenat|făcut|facut|învățat|invatat|citit)\s+(.+)", re.I)
 
 
+AT = re.compile(r"\s+(?:la|pe la)\s+(?:ora\s+)?(\d{1,2}(?::\d{2})?)\b", re.I)
+
+
 def _clean(s: str) -> str:
-    s = re.split(r"\s+(?:și|si|dar|pentru că|ca să|apoi)\s+", s.strip(), maxsplit=1)[0]
+    s = s.split(",")[0].strip()
+    s = re.sub(r"^(\S+)\s+(?:și|si)\s+", r"\1 ", s)  # "termin și site-ul" = also finish the site
+    s = re.split(r"\s+(?:și|si|dar|pentru că|ca să|apoi)\s+", s, maxsplit=1)[0]
     return s.strip(" .,!;:")[:60]
+
+
+def _hour(what: str) -> tuple[str, str | None]:
+    """'merg la sală la 18' → ('merg la sală', '18')"""
+    m = AT.search(what)
+    if not m or not re.fullmatch(r"\d{1,2}(?::\d{2})?", m.group(1)) or int(m.group(1).split(":")[0]) > 23:
+        return what, None
+    return (what[:m.start()] + what[m.end():]).strip(), m.group(1)
 
 
 def read(text: str) -> list[tuple[str, dict]]:
@@ -37,8 +50,9 @@ def read(text: str) -> list[tuple[str, dict]]:
         m = PROMISE.search(s)
         if m:
             day, part, what = m.group(1), m.group(2), _clean(m.group(3))
+            what, hour = _hour(what)
             if what:
-                when = f"{day} {part}" if part else day
+                when = day + (f" {hour}" if hour else f" {part}" if part else "")
                 out.append(("plans_add", {"title": what[:1].upper() + what[1:], "when": when}))
             continue
         m = PROMISE_2.search(s)

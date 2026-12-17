@@ -94,6 +94,8 @@ Ca să încerci vocea și site-ul pe laptop:
 3. Dublu-click pe `chronos\deploy\laptop.bat`. Prima dată îți cere cheia Gemini și, opțional, tokenul Claude. Apoi pornește Kairo și deschide singur pagina de voce (`http://localhost:8420/?voce=1`), unde intri cu PIN-ul 0000.
 4. Apeși pe cercul portocaliu și vorbești liber. Îl poți întrerupe oricând, iar pe ecran vezi ce a auzit și ce a răspuns. Merge și cu boxele laptopului, pentru că browserul anulează ecoul. La „detalii” vezi și schimbi modelul de voce.
 
+Verificare: `.venv\Scripts\python -m app.diag` spune ce merge (LED-uri, Home Assistant, muzică, Gemini, Claude), iar `python scripts\e2e.py` face o conversație de test cap-coadă pe o copie goală a datelor.
+
 Fără tokenul Claude, vocea răspunde singură la conversație liberă, dar nu are creierul principal pentru planuri sau analize. Site-ul complet apare doar dacă ai și Node.js instalat; altfel merge doar pagina de voce.
 
 ## 3. Chei și conturi necesare

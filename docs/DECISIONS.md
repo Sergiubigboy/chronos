@@ -80,3 +80,15 @@ Assumptions taken while building without asking (BRIEF rule 2). Newest at the bo
     unassigned items go to „Diverse”. Migration 002 moves old data.
 30. **Voice hangs up by itself** after `voice_idle_end_s` of silence or when the voice model calls
     `end_conversation` („gata”, „mersi, atât”). `/voce` redirects to the main site with the talk sheet open.
+31. **LEDs: Kairo is the WLED expert** (Sergiu, 17 Dec). Effects and palettes are read from the strip itself and picked
+    by name; a bare colour means a solid colour (drops the running effect and palette, which is why "pune roșu" seemed
+    to do nothing); every segment is changed, not only the first; effects default to slow; strobe/blink-type effects
+    are never chosen unless asked by name. Curated moods in `home_lights_mood`; `home_lights_raw` for anything else.
+32. **Music picks a backend that exists**: `/api/services` tells whether Music Assistant (with the speaker entity) or the
+    Google Assistant SDK is installed; errors say what is wrong in plain words. `system_diagnose` / `python -m app.diag`
+    checks LEDs, HA, music, Gemini, Claude.
+33. **Kairo changes its own code by itself** (Sergiu, 17 Dec: "să-și construiască singur", "să pună automat pe GitHub").
+    `dev_request` → Claude Code (installed CLI or the one bundled in claude-agent-sdk) in a worktree → tests → applied
+    automatically (`dev_auto_apply`), site rebuilt, restart only if Python changed, `git push origin HEAD`
+    (`dev_auto_push`). `python -m app.run` restarts Kairo (exit 75) and rolls back a change that crashes the start.
+    `dev_undo` reverts with a new commit (no force push). The brain also has WebSearch/WebFetch.

@@ -30,6 +30,10 @@ SCHEMA: dict[str, dict] = {
                        "help": "zile diferite în ultimele 3 săptămâni"},
     # voice
     "voice_idle_end_s": {"type": "int", "min": 3, "max": 60, "group": "Voce", "label": "Închide singur după (secunde de liniște)"},
+    # dev mode
+    "dev_auto_apply": {"type": "bool", "group": "Schimbări în cod", "label": "Aplică singur schimbările dacă testele trec",
+                       "help": "altfel îți cere „da” pentru fiecare; oricum se pot anula"},
+    "dev_auto_push": {"type": "bool", "group": "Schimbări în cod", "label": "Salvează pe GitHub după fiecare schimbare"},
     # rituals
     "ritual_morning": {"type": "bool", "group": "Ritualuri", "label": "Briefing de dimineață"},
     "ritual_evening": {"type": "bool", "group": "Ritualuri", "label": "Planificarea de seară"},
@@ -55,7 +59,7 @@ def _defaults() -> dict[str, Any]:
         "postpone_tokens_per_day": s.postpone_tokens_per_day, "emergency_switches_per_month": s.emergency_switches_per_month,
         "escalation_minutes": s.escalation_minutes, "ladder_voice": True, "ladder_led": True, "tone": "auto",
         "referee_enabled": False, "flex_checkpoints": "12:00,17:00,20:30", "day_end": "23:30",
-        "learn_habits": True, "learn_min_days": 3, "voice_idle_end_s": 8, "ritual_morning": True, "ritual_evening": True, "ritual_weekly": True,
+        "learn_habits": True, "learn_min_days": 3, "voice_idle_end_s": 8, "dev_auto_apply": True, "dev_auto_push": True, "ritual_morning": True, "ritual_evening": True, "ritual_weekly": True,
         "ritual_money": True, "meals_enabled": False, "meals_importance": "2", "kcal_target": s.kcal_target,
         "proactive_max_per_day": s.proactive_max_per_day, "voice_daily_cost_limit_usd": s.voice_daily_cost_limit_usd,
         "tts_daily_cost_limit_usd": s.tts_daily_cost_limit_usd, "assistant_name": s.assistant_name,

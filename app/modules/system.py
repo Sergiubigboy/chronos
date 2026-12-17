@@ -112,3 +112,11 @@ def prefs_list() -> dict:
     from app.core import prefs
     items = prefs.schema_with_values()
     return {"prefs": items, "message": "; ".join(f"{i['label']}: {i['value']}" for i in items)}
+
+
+@tool("system_diagnose", "Verifică tot ce folosesc: LED-uri, Home Assistant, muzica, Gemini, Claude, Telegram. "
+      "Folosește-o când ceva nu merge, înainte să ghicești.", fast=True)
+async def diagnose() -> dict:
+    from app import diag
+    rows = await diag.run()
+    return {"checks": rows, "message": diag.text(rows)}

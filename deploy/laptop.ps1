@@ -20,7 +20,7 @@ if (-not (Test-Path ".venv")) {
   & $py -m venv .venv
 }
 & .venv\Scripts\python.exe -m pip install -q --upgrade pip
-& .venv\Scripts\python.exe -m pip install -q -e .
+& .venv\Scripts\python.exe -m pip install -q -e ".[dev]"
 
 if (-not (Test-Path ".env")) {
   $key = Read-Host "Cheia GEMINI_API_KEY (din aistudio.google.com)"
@@ -35,6 +35,25 @@ CLAUDE_CODE_OAUTH_TOKEN=$token
 "@
   [IO.File]::WriteAllText((Join-Path (Get-Location) ".env"), $envText, (New-Object Text.UTF8Encoding $false))
   Write-Host "-> am scris .env (PIN 0000; il schimbi in .env)"
+}
+
+# Fara tokenul Claude, Kairo are doar vocea Gemini: nu gandeste, nu organizeaza, nu-si poate schimba codul.
+$envFile = Join-Path (Get-Location) ".env"
+if (-not (Select-String -Path $envFile -Pattern '^\s*CLAUDE_CODE_OAUTH_TOKEN\s*=\s*\S' -Quiet)) {
+  Write-Host ""
+  Write-Host "Kairo nu are inca tokenul Claude (creierul). Fara el doar vocea raspunde, fara sa gandeasca." -ForegroundColor Yellow
+  $ans = Read-Host "Il conectez acum? Se deschide browserul, te loghezi cu contul Claude, apoi lipesti tokenul aici (D/n)"
+  if ($ans -ne "n") {
+    $cli = & .venv\Scripts\python.exe -c "from app.modules.dev import claude_cli; print(claude_cli())"
+    & $cli setup-token
+    $tok = Read-Host "Lipeste tokenul afisat mai sus (incepe cu sk-ant-oat)"
+    if ($tok.Trim()) {
+      $lines = @(Get-Content $envFile | Where-Object { $_ -notmatch '^\s*CLAUDE_CODE_OAUTH_TOKEN\s*=' })
+      $lines += "CLAUDE_CODE_OAUTH_TOKEN=$($tok.Trim())"
+      [IO.File]::WriteAllLines($envFile, $lines, (New-Object Text.UTF8Encoding $false))
+      Write-Host "-> am salvat tokenul in .env"
+    }
+  }
 }
 
 # Site-ul se reconstruieste cand lipseste sau cand sursele sunt mai noi decat ultimul build (dupa git pull).
@@ -65,4 +84,6 @@ Write-Host ""
 Write-Host "Kairo porneste. Se deschide singur: http://localhost:8420" -ForegroundColor Green
 Write-Host "Ca sa-l opresti: inchide fereastra asta (sau Ctrl+C)."
 Start-Job { Start-Sleep 4; Start-Process "http://localhost:8420/" } | Out-Null
-& .venv\Scripts\python.exe -m app.main
+& .venv\Scripts\python.exe -m app.diag
+Write-Host ""
+& .venv\Scripts\python.exe -m app.run

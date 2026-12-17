@@ -4,10 +4,16 @@ $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
 if (-not (Get-Command py -ErrorAction SilentlyContinue) -and -not (Get-Command python -ErrorAction SilentlyContinue)) {
-  Write-Host "Instaleaza Python 3.12 de pe python.org (bifeaza 'Add python.exe to PATH'), apoi porneste din nou." -ForegroundColor Yellow
+  Write-Host "Instaleaza Python (3.10 sau mai nou) de pe python.org (bifeaza 'Add python.exe to PATH'), apoi porneste din nou." -ForegroundColor Yellow
   Read-Host "Enter ca sa inchizi"; exit 1
 }
 $py = if (Get-Command py -ErrorAction SilentlyContinue) { "py" } else { "python" }
+$ver = & $py -c "import sys; print('%d.%d' % sys.version_info[:2])"
+if ([version]$ver -lt [version]"3.10") {
+  Write-Host "Ai Python $ver; trebuie 3.10 sau mai nou (python.org)." -ForegroundColor Yellow
+  Read-Host "Enter ca sa inchizi"; exit 1
+}
+Write-Host "-> folosesc Python $ver"
 
 if (-not (Test-Path ".venv")) {
   Write-Host "-> pregatesc Python (prima data dureaza 1-2 minute)"

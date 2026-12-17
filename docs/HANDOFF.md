@@ -86,7 +86,7 @@ Ai nevoie de un Pi 4 sau 5 cu Raspberry Pi OS Bookworm 64-bit, legat la rețea.
 
 Ca să încerci vocea și site-ul pe laptop:
 
-1. Instalează [Python 3.12](https://www.python.org/downloads/) și bifează „Add python.exe to PATH”. Instalează și [Git](https://git-scm.com/download/win).
+1. Ai nevoie de Python 3.10 sau mai nou (dacă îl ai deja, sari peste) și de [Git](https://git-scm.com/download/win). Python se ia de pe [python.org](https://www.python.org/downloads/), cu „Add python.exe to PATH” bifat.
 2. Într-un terminal:
    ```
    git clone -b main https://github.com/sergiubigboy/chronos.git

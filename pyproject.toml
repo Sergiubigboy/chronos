@@ -2,7 +2,7 @@
 name = "kairo"
 version = "0.1.0"
 description = "Personal assistant (Kairo) – one brain, voice, Telegram and web, on a Raspberry Pi"
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
@@ -27,7 +27,7 @@ filterwarnings = ["ignore::DeprecationWarning"]
 
 [tool.ruff]
 line-length = 130
-target-version = "py311"
+target-version = "py310"
 
 [tool.setuptools.packages.find]
 include = ["app*", "migrations*"]

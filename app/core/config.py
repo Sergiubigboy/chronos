@@ -1,10 +1,12 @@
 """All settings come from the environment / .env. Empty hardware URLs => simulators."""
 from __future__ import annotations
 
-from functools import lru_cache
 import os
+import re
+from functools import lru_cache
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -50,7 +52,7 @@ class Settings(BaseSettings):
     referee_chat_id: int = 0  # optional human referee (friend) who gets the weekly report
 
     # hardware / integrations (empty => simulator)
-    wled_url: str = ""
+    wled_url: str = ""  # one or more, comma separated: http://192.168.1.50,http://192.168.1.51
     ha_url: str = ""
     ha_token: str = ""
     ha_speaker_entity: str = "media_player.sergiu_speaker"
@@ -63,7 +65,7 @@ class Settings(BaseSettings):
     voice_enabled: bool = False
     voice_realtime: str = "gemini"  # gemini | openai | none (fallback pipeline)
     gemini_api_key: str = ""
-    gemini_live_model: str = "gemini-live-latest"
+    gemini_live_model: str = "gemini-2.5-flash-native-audio-latest"  # also works: gemini-3.8-live, gemini-4-live
     openai_api_key: str = ""
     tts_provider: str = "azure"  # azure | openai | sim
     tts_api_key: str = ""
@@ -93,6 +95,22 @@ class Settings(BaseSettings):
     @property
     def db_path(self) -> Path:
         return self.data_dir / "kairo.db"
+
+    # names from the old Chronos .env, accepted so it can be pasted as is
+    telegram_chat_id: int = 0
+    wled_ip_main: str = ""
+    wled_ip_floor: str = ""
+
+    @model_validator(mode="after")
+    def _legacy_names(self):
+        if not self.telegram_owner_id and self.telegram_chat_id:
+            self.telegram_owner_id = self.telegram_chat_id
+        if not self.wled_url:
+            ips = [ip for ip in (self.wled_ip_main, self.wled_ip_floor) if ip]
+            self.wled_url = ",".join(ip if ip.startswith("http") else f"http://{ip}" for ip in ips)
+        if self.ha_url:  # old app stored the full service URL
+            self.ha_url = re.sub(r"/api(/.*)?$", "", self.ha_url.rstrip("/"))
+        return self
 
     @property
     def vault(self) -> Path:

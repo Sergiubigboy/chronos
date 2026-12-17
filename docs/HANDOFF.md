@@ -61,7 +61,7 @@ Ai nevoie de un Pi 4 sau 5 cu Raspberry Pi OS Bookworm 64-bit, legat la rețea.
    - **Autobuze:** fără nimic în plus, se descarcă GTFS-ul de la transportlocal.ro. Dacă link-ul se schimbă, pui calea sau URL-ul nou în `GTFS_PATH`. Formatul `data/config/bus_config.json` e descris mai jos.
 8. **Vocea (opțional):**
    - `VOICE_ENABLED=true` și `GEMINI_API_KEY` de la aistudio.google.com.
-   - **Verifică numele modelului Live** în AI Studio și pune-l în `GEMINI_LIVE_MODEL`, pentru că Google le redenumește des.
+   - Modelul implicit (`gemini-2.5-flash-native-audio-latest`) a fost testat cu cheia ta pe 17 decembrie: pornește sesiunea, cheamă unelte și răspunde cu voce. Merg și `gemini-3.8-live` sau `gemini-4-live`.
    - Pentru TTS-ul de rezervă: `TTS_PROVIDER=azure` cu `TTS_API_KEY` (Azure Speech, vocea ro-RO-EmilNeural) sau `openai`.
    - Pornești cu `sudo systemctl enable --now kairo-voice`. Până antrenezi un model „Kairo”, cuvântul de trezire e „hey jarvis”.
    - Poți testa fără microfon: `.venv/bin/python -m app.voice --sim`.

@@ -89,14 +89,40 @@ class WLED:
         return {"on": s.get("on"), "bri": s.get("bri"), "rgb": col, "simulated": False}
 
 
+class WLEDGroup:
+    """Several strips (e.g. desk + floor) driven together; one being offline doesn't stop the rest."""
+    simulated = False
+
+    def __init__(self, urls: list[str]) -> None:
+        self.strips = [WLED(u) for u in urls]
+
+    async def set(self, **kw) -> dict:
+        res = await asyncio.gather(*(w.set(**kw) for w in self.strips), return_exceptions=True)
+        ok = [r for r in res if isinstance(r, dict)]
+        if not ok:
+            raise res[0]  # type: ignore[misc]
+        for r in res:
+            if isinstance(r, Exception):
+                log.warning("WLED strip failed: %s", r)
+        return ok[0]
+
+    async def state(self) -> dict:
+        for w in self.strips:
+            try:
+                return await w.state()
+            except httpx.HTTPError as e:
+                log.warning("WLED state: %s", e)
+        raise httpx.ConnectError("no WLED strip reachable")
+
+
 _wled = None
 
 
 def get_wled():
     global _wled
     if _wled is None:
-        url = get_settings().wled_url
-        _wled = WLED(url) if url else SimWLED()
+        urls = [u.strip() for u in get_settings().wled_url.split(",") if u.strip()]
+        _wled = WLEDGroup(urls) if len(urls) > 1 else WLED(urls[0]) if urls else SimWLED()
     return _wled
 
 

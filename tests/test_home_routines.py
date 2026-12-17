@@ -106,3 +106,30 @@ async def test_transit_next_and_leave_by(fresh_env, tmp_path):
     lb = await call("transit_leave_by", {"destination": "sala", "arrive_by": "18:00", "create_commitment": True})
     # walking (~32 min) lets him leave later than the 17:20 bus, so walking wins
     assert lb["leave"] == "17:28" and lb["walk"] and lb["commitment_id"]
+
+
+def test_old_chronos_env_names_are_understood(tmp_path):
+    from app.core.config import Settings
+    f = tmp_path / "old.env"
+    f.write_text("HA_URL=http://10.0.0.2:8123/api/services/google_assistant_sdk/send_text_command\n"
+                 "WLED_IP_MAIN=10.0.0.11\nWLED_IP_FLOOR=10.0.0.10\nTELEGRAM_CHAT_ID=42\n")
+    s = Settings(_env_file=str(f))
+    assert s.ha_url == "http://10.0.0.2:8123"
+    assert s.wled_url == "http://10.0.0.11,http://10.0.0.10"
+    assert s.telegram_owner_id == 42
+
+
+async def test_wled_group_survives_one_offline_strip():
+    from app.integrations import wled
+
+    class Ok:
+        async def set(self, **kw):
+            return {"on": True}
+
+    class Down:
+        async def set(self, **kw):
+            raise wled.httpx.ConnectError("down")
+
+    g = wled.WLEDGroup([])
+    g.strips = [Down(), Ok()]
+    assert (await g.set(on=True)) == {"on": True}

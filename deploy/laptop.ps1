@@ -37,13 +37,32 @@ CLAUDE_CODE_OAUTH_TOKEN=$token
   Write-Host "-> am scris .env (PIN 0000; il schimbi in .env)"
 }
 
-if ((Get-Command npm -ErrorAction SilentlyContinue) -and -not (Test-Path "web\dist\index.html")) {
-  Write-Host "-> construiesc site-ul"
-  Push-Location web; npm ci --silent; npm run build --silent; Pop-Location
+# Site-ul se reconstruieste cand lipseste sau cand sursele sunt mai noi decat ultimul build (dupa git pull).
+if (Get-Command npm -ErrorAction SilentlyContinue) {
+  $built = Get-Item "web\dist\index.html" -ErrorAction SilentlyContinue
+  $stale = $true
+  if ($built) {
+    $src = @(Get-ChildItem "web\src", "web\public" -Recurse -File) + @(Get-Item "web\index.html", "web\package.json", "web\vite.config.*")
+    $newest = ($src | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime
+    $stale = $newest -gt $built.LastWriteTime
+  }
+  if ($stale) {
+    Write-Host "-> construiesc site-ul (1-2 minute)"
+    Push-Location web
+    npm ci --silent
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "npm ci a esuat" }
+    npm run build --silent
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "build-ul site-ului a esuat" }
+    Pop-Location
+  } else {
+    Write-Host "-> site-ul e la zi"
+  }
+} else {
+  Write-Host "Nu ai Node.js: merge doar pagina de voce. Instaleaza Node de pe nodejs.org pentru site-ul complet." -ForegroundColor Yellow
 }
 
 Write-Host ""
-Write-Host "Kairo porneste. Pagina de voce se deschide singura: http://localhost:8420/voce" -ForegroundColor Green
+Write-Host "Kairo porneste. Se deschide singur: http://localhost:8420" -ForegroundColor Green
 Write-Host "Ca sa-l opresti: inchide fereastra asta (sau Ctrl+C)."
-Start-Job { Start-Sleep 4; Start-Process "http://localhost:8420/voce" } | Out-Null
+Start-Job { Start-Sleep 4; Start-Process "http://localhost:8420/" } | Out-Null
 & .venv\Scripts\python.exe -m app.main

@@ -92,3 +92,7 @@ Assumptions taken while building without asking (BRIEF rule 2). Newest at the bo
     automatically (`dev_auto_apply`), site rebuilt, restart only if Python changed, `git push origin HEAD`
     (`dev_auto_push`). `python -m app.run` restarts Kairo (exit 75) and rolls back a change that crashes the start.
     `dev_undo` reverts with a new commit (no force push). The brain also has WebSearch/WebFetch.
+34. **Self-update** (Sergiu, 18 Dec: no terminal): under `app.run`, every `update_check_min` minutes Kairo fetches its
+    branch, fast-forwards (or merges its own unpushed dev commits), reinstalls if `pyproject.toml` changed, rebuilds
+    the site, restarts, and rolls back if the start fails. It never updates over files edited by hand. Dev changes run
+    one at a time; a change whose tests fail is retried on top of newer code (`dev_retry`).

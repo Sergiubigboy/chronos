@@ -81,9 +81,26 @@ class Scheduler:
         self._last_presence: bool | None = None
         self._events = bus.subscribe()
 
+    def _maybe_update(self) -> None:
+        """Self-update from GitHub, only when the launcher can restart us (never in tests)."""
+        import os
+        import time
+        if not os.environ.get("KAIRO_LAUNCHER") or not prefs.get("auto_update"):
+            return
+        last = getattr(self, "_last_update", None)
+        if last is None:  # first check 2 minutes after start, not during boot
+            self._last_update = time.monotonic() - prefs.get("update_check_min") * 60 + 120
+            return
+        if time.monotonic() - last < prefs.get("update_check_min") * 60:
+            return
+        self._last_update = time.monotonic()
+        from app.modules import update
+        asyncio.create_task(_safe(update.check()))
+
     async def tick(self, now: datetime | None = None) -> list[str]:
         now = now or clock.now()
         did = []
+        self._maybe_update()
         paused = get_db().kv_get("paused_until")
         if paused and paused > clock.iso(now):
             return did

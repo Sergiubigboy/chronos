@@ -153,7 +153,26 @@ class DevOps:
 ops = DevOps()
 
 
+_lock = asyncio.Lock()
+_running = 0
+
+
+def busy() -> bool:
+    return _running > 0
+
+
 async def _run(job: dict) -> None:
+    """One change at a time: a second request waits and starts from the code the first one left."""
+    global _running
+    _running += 1
+    try:
+        async with _lock:
+            await _run_one(job)
+    finally:
+        _running -= 1
+
+
+async def _run_one(job: dict) -> None:
     repo = Path(job["repo"])
     wt = repo.parent / f".kairo-dev-{job['id']}"
     job.update(status="working", worktree=str(wt))
@@ -177,6 +196,16 @@ async def _run(job: dict) -> None:
         await sh("git", "-c", "user.name=Kairo", "-c", "user.email=kairo@localhost", "commit", "-qm",
                  f"dev: {job['request'][:60]}", cwd=wt)
         rc, tout = await ops.test(wt)
+        if rc:
+            _, head = await sh("git", "rev-parse", "HEAD", cwd=repo)
+            _, base = await sh("git", "merge-base", "HEAD", head.strip(), cwd=wt)
+            if base.strip() != head.strip():  # the code moved on meanwhile (e.g. a fix landed): retry on top of it
+                rrc, _ = await sh("git", "-c", "user.name=Kairo", "-c", "user.email=kairo@localhost", "rebase",
+                                  head.strip(), cwd=wt)
+                if rrc:
+                    await sh("git", "rebase", "--abort", cwd=wt)
+                else:
+                    rc, tout = await ops.test(wt)
         job.update(tests_ok=rc == 0, tests=tout[-800:], diffstat=stat[-1500:])
         _, diff = await sh("git", "diff", "HEAD~1", "--", ".", ":(exclude)web/package-lock.json", cwd=wt)
         job["diff"] = diff[:20000]
@@ -308,6 +337,31 @@ async def approve(job: str) -> dict:
     return r
 
 
+@tool("dev_retry", "Reîncearcă o schimbare de cod care n-a trecut testele: o pune peste codul de acum, rulează din nou "
+      "testele și o aplică dacă trec. Fără id = ultima picată.", {"job": {"type": "string"}})
+async def retry(job: str | None = None) -> dict:
+    jobs = _jobs()
+    j = jobs.get(job) if job else next((x for x in reversed(list(jobs.values())) if x.get("status") == "tests_failed"), None)
+    if not j or j.get("status") != "tests_failed":
+        raise ToolError("Nu am o schimbare picată de reîncercat.")
+    repo, wt = Path(j["repo"]), Path(j.get("worktree", ""))
+    if not wt.exists():
+        await sh("git", "worktree", "add", str(wt), j["branch"], cwd=repo)
+    _, head = await sh("git", "rev-parse", "HEAD", cwd=repo)
+    rc, out = await sh("git", "-c", "user.name=Kairo", "-c", "user.email=kairo@localhost", "rebase", head.strip(), cwd=wt)
+    if rc:
+        await sh("git", "rebase", "--abort", cwd=wt)
+        raise ToolError(f"Nu se potrivește peste codul de acum: {out[-200:]}")
+    rc, tout = await ops.test(wt)
+    j.update(tests_ok=rc == 0, tests=tout[-800:])
+    if rc:
+        _save_job(j)
+        return {"ok": False, "message": f"Tot pică testele:\n{tout[-400:]}"}
+    j["status"] = "awaiting_approval"
+    _save_job(j)
+    return await approve(j["id"])
+
+
 @tool("dev_undo", "Anulează ultima schimbare de cod aplicată (sau una anume, după id): o întoarce, reconstruiește, "
       "repornește și salvează pe GitHub.", {"job": {"type": "string", "description": "id; gol = ultima"}})
 async def undo(job: str | None = None) -> dict:
@@ -350,6 +404,9 @@ async def after_start() -> None:
     await asyncio.sleep(45)
     if m.exists():
         m.unlink()
+    if info.get("verb") == "update":
+        send("🛠 " + info.get("summary", "M-am actualizat."), kind="dev")
+        return
     if not j:
         return
     j["status"] = "applied" if info.get("verb") == "apply" else "undone"

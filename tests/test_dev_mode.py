@@ -131,3 +131,19 @@ async def test_launcher_restart_is_deferred(repo, monkeypatch, tmp_path):
     j = await run_job(repo, "python change")
     assert j["status"] == "restarting" and ops.restarts == 1
     assert (tmp_path / "dev_pending.json").exists()
+
+
+async def test_failed_change_is_retried_on_top_of_a_fix(repo, monkeypatch):
+    prefs.set_pref("dev_auto_apply", True)
+
+    class FlakyOps(FakeOps):
+        async def test(self, wt):
+            return (0, "ok") if (wt / "fix.txt").exists() else (1, "UnicodeDecodeError")
+    monkeypatch.setattr(dev, "ops", FlakyOps())
+    j = await run_job(repo, "voce noua")
+    assert j["status"] == "tests_failed"
+    (repo / "fix.txt").write_text("utf-8")  # meanwhile another change fixed the failing test
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "fix")
+    r = await dev.retry()
+    assert r.get("ok", True) and dev._jobs()[j["id"]]["status"] == "applied" and (repo / "feature.txt").exists()

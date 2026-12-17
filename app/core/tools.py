@@ -125,6 +125,6 @@ def load_all() -> None:
         return
     import importlib
     for m in ("finance", "journal", "commitments", "routines", "meals", "health", "home",
-              "transit", "memory", "system", "dev"):
+              "transit", "memory", "system", "dev", "projects"):
         importlib.import_module(f"app.modules.{m}")
     _loaded = True

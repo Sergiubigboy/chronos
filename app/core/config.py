@@ -92,6 +92,11 @@ class Settings(BaseSettings):
     dev_service_name: str = "kairo-core"
     health_url: str = "http://127.0.0.1:8420/api/health"
 
+    # project hub (new projects built by Claude Code on the Pi)
+    projects_enabled: bool = False
+    projects_dir: str = ""  # default: ../kairo-projects next to this repo
+    project_timeout_min: int = 60
+
     @property
     def db_path(self) -> Path:
         return self.data_dir / "kairo.db"

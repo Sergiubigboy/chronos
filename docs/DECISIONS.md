@@ -53,3 +53,11 @@ Assumptions taken while building without asking (BRIEF rule 2). Newest at the bo
 19. **Wake word.** Until a custom „Kairo” openWakeWord model is trained, the voice process uses
     the pretrained „hey jarvis” model.
 20. **Demo clock.** `KAIRO_FAKE_NOW` shifts the clock for demos/screenshots only; never set it on the Pi.
+21. **Project hub** (Sergiu, 17 Dec): Kairo is also his hub for new projects. `project_new` creates a git repo
+    under `PROJECTS_DIR` (outside Kairo's repo) and runs Claude Code headless there with only the
+    subscription token; deny rules keep it out of Kairo's folder. Each run is a commit (undoable),
+    sessions are resumed for follow-ups, results arrive on Telegram. Off by default.
+22. **Old `.env` names** (`TELEGRAM_CHAT_ID`, `WLED_IP_MAIN/FLOOR`, full HA service URL) are accepted so the
+    old file can be pasted. Several WLED strips are driven together.
+23. **Gemini Live model** default `gemini-2.5-flash-native-audio-latest`, verified 17 Dec with a real session
+    (setup, tool call, 24 kHz audio back). `gemini-3.8-live` and `gemini-4-live` also work.

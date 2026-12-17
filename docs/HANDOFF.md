@@ -22,6 +22,8 @@ Pe scurt: Kairo e construit de la zero în repo-ul `chronos`, pe branch-ul `main
 
 **Voce.** Cuvânt de trezire, apoi conversație live (Gemini Live) cu uneltele rapide plus `ask_brain` pentru restul. Dacă nu e cheie Gemini sau s-a atins limita zilei, merge pe varianta de rezervă: transcriere → Claude → TTS. Microfonul e oprit cât vorbește boxa. Limitele de cost pe zi se pot schimba din Setări.
 
+**Hub de proiecte.** Îi scrii de oriunde „fă-mi un proiect nou: …”. Claude Code de pe Pi îl construiește într-un folder separat (`~/kairo-projects/<nume>`), fiecare rundă e un commit, iar rezumatul îți vine pe Telegram. Apoi zici ce să schimbe („proiect site: adaugă o pagină de contact”), întrebi cum merge sau anulezi ultima rundă. Proiectele n-au acces la datele lui Kairo sau la `.env`. Lista e pe site, la „Tot”. Se pornește cu `PROJECTS_ENABLED=true`.
+
 **Modul dev.** Îi ceri o schimbare în cod. Kairo lucrează pe un branch separat, rulează testele și îți trimite diff-ul. Aplică doar după „Da”, apoi repornește și verifică. Dacă pică, revine singur la versiunea de dinainte. E oprit implicit.
 
 ## 2. Instalare pe Raspberry Pi, pas cu pas
@@ -47,10 +49,14 @@ Ai nevoie de un Pi 4 sau 5 cu Raspberry Pi OS Bookworm 64-bit, legat la rețea.
 4. **Telegram:**
    - În Telegram, la @BotFather: `/newbot` → pui tokenul în `TELEGRAM_BOT_TOKEN`.
    - La @userinfobot afli ID-ul tău numeric → îl pui în `TELEGRAM_OWNER_ID`. Oricine altcineva e ignorat.
+   - Dacă refolosești botul vechi, **oprește întâi Chronos-ul vechi**: același token nu poate fi folosit de două programe deodată.
    - Pornești botul: `sudo systemctl enable --now kairo-telegram`, apoi îi scrii `/start`.
-5. **Mută datele vechi.** Copiezi `chronos_data.zip` pe Pi (de exemplu cu `scp`), **în afara repo-ului**:
+   - Poți lipi `.env`-ul vechi direct: Kairo înțelege și `TELEGRAM_CHAT_ID`, `WLED_IP_MAIN`/`WLED_IP_FLOOR` și URL-ul lung de la Home Assistant.
+5. **Mută datele vechi.** Formatul a fost verificat pe mostra ta din 17 decembrie: conturile, tranzacțiile, stocul, vânzările, datoriile, jurnalul (105 înregistrări), greutatea, măsurătorile și configurația de autobuze trec, iar soldurile se potrivesc. Profilul, obiectivele, reminderele, mentenanța și proiectele de electronică intră în memoria lui Kairo. Automatizările vechi apar în raport, ca să le refaci vorbind. Copiezi `chronos_data.zip` pe Pi (de exemplu cu `scp`), **în afara repo-ului**:
    ```bash
    .venv/bin/python -m migrations.chronos_data ~/chronos_data.zip
+   # sau direct pe folderul vechi, fără zip (îl citește, nu-l modifică):
+   .venv/bin/python -m migrations.chronos_data ~/paznic_project/chronos_data
    ```
    Migrarea face întâi backup, nu modifică niciodată zip-ul și poate fi rulată de mai multe ori fără dubluri. La final scrie raportul în `data/migration_report.md`, cu totalurile pe fiecare cont înainte și după. **Compară totalurile cu aplicația veche.** Config-ul de autobuze (`transport/bus_config.json`) e copiat în `data/config/`.
 6. **Site pe telefon de oriunde.** Instalează [Tailscale](https://tailscale.com) pe Pi și pe telefon. Deschizi `http://<nume-pi>:8420`, intri cu PIN-ul, apoi „Add to Home Screen”. Nu deschide portul 8420 în router.
@@ -65,7 +71,8 @@ Ai nevoie de un Pi 4 sau 5 cu Raspberry Pi OS Bookworm 64-bit, legat la rețea.
    - Pentru TTS-ul de rezervă: `TTS_PROVIDER=azure` cu `TTS_API_KEY` (Azure Speech, vocea ro-RO-EmilNeural) sau `openai`.
    - Pornești cu `sudo systemctl enable --now kairo-voice`. Până antrenezi un model „Kairo”, cuvântul de trezire e „hey jarvis”.
    - Poți testa fără microfon: `.venv/bin/python -m app.voice --sim`.
-9. **Actualizări:** `bash deploy/update.sh`. Trage codul, rulează testele și repornește serviciile.
+9. **Hub de proiecte și modul dev:** după ce Claude Code e logat (pasul 3), pune `PROJECTS_ENABLED=true` și, dacă vrei, `DEV_MODE_ENABLED=true` în `.env`, apoi `sudo systemctl restart kairo-core`.
+10. **Actualizări:** `bash deploy/update.sh`. Trage codul, rulează testele și repornește serviciile.
 
 **Format `data/config/bus_config.json`.** E personal, deci nu intră în git:
 ```json
@@ -89,8 +96,8 @@ Ai nevoie de un Pi 4 sau 5 cu Raspberry Pi OS Bookworm 64-bit, legat la rețea.
 
 ## 4. Ce nu e gata sau n-a fost încercat pe bune
 
-- **Migrarea pe datele reale.** `chronos_data.zip` nu mi-a ajuns. Am testat-o doar pe date sintetice cu aceeași structură. Primul lucru de făcut pe Pi e să o rulezi și să verifici raportul.
-- **Servicii reale.** N-am putut apela din mediul meu Claude, Telegram, Gemini Live, Azure TTS, Open-Meteo, Home Assistant și WLED. Codul urmează documentația lor și e acoperit de teste cu simulatoare, dar primul drum real poate scoate la iveală mici nepotriviri.
+- **Migrarea pe datele complete.** Am testat-o pe mostra ta reală (format identic) și pe date sintetice. Pe Pi o rulezi pe datele complete și verifici raportul.
+- **Servicii reale.** Gemini (vocea live și transcrierea) a mers pe bune cu cheia ta. N-am putut apela din mediul meu Claude, Telegram, Azure TTS, Open-Meteo, Home Assistant și WLED (rețeaua ta de acasă nu se vede de aici). Codul urmează documentația lor și e acoperit de teste cu simulatoare, dar primul drum real poate scoate la iveală mici nepotriviri.
 - **Partea audio pe Pi** (`SoundIO`: microfon, boxă, openWakeWord) n-a rulat pe hardware.
 - **OpenAI Realtime** nu e implementat. Setarea există, dar azi trece pe varianta de rezervă.
 - **Cuvântul de trezire „Kairo”** trebuie antrenat (openWakeWord are un notebook pentru asta).

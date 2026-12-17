@@ -13,13 +13,18 @@ export const PAGES: { id: Page; label: string; icon: string }[] = [
   { id: "setari", label: "Setări", icon: "settings" },
 ];
 
+const HASH = !!import.meta.env.VITE_DEMO; // demo build: #bani instead of /bani
+
 function fromPath(): Page {
-  const p = location.pathname.replace(/^\//, "").split("/")[0] as Page;
+  const p = (HASH ? location.hash.slice(1) : location.pathname.replace(/^\//, "").split("/")[0]) as Page;
   return (PAGES.some((x) => x.id === p) || p === "mai") ? p : "azi";
 }
 
 export function go(p: Page) {
-  if (fromPath() !== p) history.pushState({}, "", p === "azi" ? "/" : `/${p}`);
+  if (fromPath() !== p) {
+    if (HASH) location.hash = p === "azi" ? "" : p;
+    else history.pushState({}, "", p === "azi" ? "/" : `/${p}`);
+  }
   window.dispatchEvent(new Event("kairo:nav"));
   window.scrollTo({ top: 0 });
 }
@@ -29,8 +34,9 @@ export function usePage(): Page {
   useEffect(() => {
     const f = () => setP(fromPath());
     window.addEventListener("popstate", f);
+    window.addEventListener("hashchange", f);
     window.addEventListener("kairo:nav", f);
-    return () => { window.removeEventListener("popstate", f); window.removeEventListener("kairo:nav", f); };
+    return () => { window.removeEventListener("popstate", f); window.removeEventListener("hashchange", f); window.removeEventListener("kairo:nav", f); };
   }, []);
   return p;
 }

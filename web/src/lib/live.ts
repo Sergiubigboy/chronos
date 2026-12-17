@@ -6,6 +6,7 @@ const listeners = new Set<(e: Evt) => void>();
 let ws: WebSocket | null = null;
 
 function connect() {
+  if (import.meta.env.VITE_DEMO) return;
   if (ws && ws.readyState <= 1) return;
   const proto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${proto}://${location.host}/api/ws`);

@@ -1,8 +1,13 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
+// Demo build (VITE_DEMO=1) loads IBM Plex from Google Fonts instead of bundling the font files.
+const demo = !!process.env.VITE_DEMO;
+const empty = new URL("./src/demo/empty.css", import.meta.url).pathname;
+
 export default defineConfig({
   plugins: [react()],
+  resolve: demo ? { alias: [{ find: /^@fontsource\/.*\.css$/, replacement: empty }] } : {},
   server: {
     port: 5173,
     proxy: {

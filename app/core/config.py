@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import os
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -10,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=ROOT / ".env", env_file_encoding="utf-8", extra="ignore",
+    model_config = SettingsConfigDict(env_file=os.environ.get("KAIRO_ENV_FILE", ROOT / ".env"), env_file_encoding="utf-8", extra="ignore",
                                       env_ignore_empty=True)
 
     # identity

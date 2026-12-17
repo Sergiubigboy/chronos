@@ -387,6 +387,45 @@ def _ok_cookie_ws(socket: WebSocket) -> bool:
         return False
 
 
+# ── voice in the browser ─────────────────────────────────────────────
+
+@app.get("/api/voice/models")
+async def voice_models():
+    from app.voice.realtime import LIVE_MODELS
+    s = get_settings()
+    return {"models": LIVE_MODELS, "default": s.gemini_live_model, "ready": bool(s.gemini_api_key),
+            "brain": "Claude" if (s.brain_enabled and (s.claude_code_oauth_token or s.anthropic_api_key)) else "offline"}
+
+
+@app.websocket("/api/voice/live")
+async def voice_live(socket: WebSocket):
+    if not _ok_cookie_ws(socket):
+        await socket.close(code=4401)
+        return
+    await socket.accept()
+    from app.voice.web_relay import relay
+    try:
+        await relay(socket, socket.query_params.get("model"))
+    except WebSocketDisconnect:
+        pass
+    except Exception as e:
+        logging.getLogger("kairo").exception("voice relay")
+        try:
+            await socket.send_json({"type": "error", "message": f"Eroare: {e}"})
+        except Exception:
+            pass
+    finally:
+        try:
+            await socket.close()
+        except Exception:
+            pass
+
+
+@app.get("/voce")
+async def voice_page():
+    return FileResponse(ROOT / "app" / "voice" / "voce.html", headers={"Cache-Control": "no-cache"})
+
+
 # ── web app (PWA) ────────────────────────────────────────────────────
 
 @app.get("/{path:path}")

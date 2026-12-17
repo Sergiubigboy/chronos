@@ -48,20 +48,31 @@ def system_prompt() -> str:
     return PROMPT.read_text(encoding="utf-8").replace("{name}", s.assistant_name)
 
 
+LIVE_MODELS = ["gemini-2.5-flash-native-audio-latest", "gemini-3.8-live", "gemini-4-live"]
+
+
+def setup_message(tools: list[dict], model: str | None = None, transcripts: bool = False) -> dict:
+    s = get_settings()
+    setup = {
+        "model": f"models/{model or s.gemini_live_model}",
+        "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {"languageCode": "ro-RO"}},
+        "systemInstruction": {"parts": [{"text": system_prompt()}]},
+        "tools": [{"functionDeclarations": function_declarations(tools)}],
+    }
+    if transcripts:  # text of what was heard and said, shown on the voice page
+        setup["inputAudioTranscription"] = {}
+        setup["outputAudioTranscription"] = {}
+    return {"setup": setup}
+
+
 class GeminiLive:
     def __init__(self, idle_s: float = 8.0) -> None:
         self.idle_s = idle_s
         self.in_tokens = self.out_tokens = 0
         self.seconds = 0.0
 
-    def setup_message(self, tools: list[dict]) -> dict:
-        s = get_settings()
-        return {"setup": {
-            "model": f"models/{s.gemini_live_model}",
-            "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {"languageCode": "ro-RO"}},
-            "systemInstruction": {"parts": [{"text": system_prompt()}]},
-            "tools": [{"functionDeclarations": function_declarations(tools)}],
-        }}
+    def setup_message(self, tools: list[dict], model: str | None = None, transcripts: bool = False) -> dict:
+        return setup_message(tools, model, transcripts)
 
     def cost_micro(self) -> int:
         if self.in_tokens or self.out_tokens:

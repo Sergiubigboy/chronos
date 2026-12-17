@@ -82,6 +82,20 @@ Ai nevoie de un Pi 4 sau 5 cu Raspberry Pi OS Bookworm 64-bit, legat la rețea.
                            "stops": [{"stop_id": "<id stație lângă sală>"}]}}}
 ```
 
+## 2b. Pe laptop (Windows), înainte de Pi
+
+Ca să încerci vocea și site-ul pe laptop:
+
+1. Instalează [Python 3.12](https://www.python.org/downloads/) și bifează „Add python.exe to PATH”. Instalează și [Git](https://git-scm.com/download/win).
+2. Într-un terminal:
+   ```
+   git clone -b main https://github.com/sergiubigboy/chronos.git
+   ```
+3. Dublu-click pe `chronos\deploy\laptop.bat`. Prima dată îți cere cheia Gemini și, opțional, tokenul Claude. Apoi pornește Kairo și deschide singur pagina de voce (`http://localhost:8420/voce`), unde intri cu PIN-ul 0000.
+4. Apeși pe cercul portocaliu și vorbești liber. Îl poți întrerupe oricând, iar pe ecran vezi ce a auzit și ce a răspuns. Merge și cu boxele laptopului, pentru că browserul anulează ecoul. La „detalii” vezi și schimbi modelul de voce.
+
+Fără tokenul Claude, vocea răspunde singură la conversație liberă, dar nu are creierul principal pentru planuri sau analize. Site-ul complet apare doar dacă ai și Node.js instalat; altfel merge doar pagina de voce.
+
 ## 3. Chei și conturi necesare
 
 | Ce | De unde | Obligatoriu? |

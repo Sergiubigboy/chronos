@@ -13,6 +13,7 @@ dependencies = [
     "aiogram>=3.13",
     "itsdangerous>=2.2",
     "websockets>=12",
+    "tzdata>=2024.1; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

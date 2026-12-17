@@ -161,3 +161,40 @@ async def test_gemini_live_session_runs_tools_and_tracks_cost(core, monkeypatch)
     assert resp["id"] == "1" and "Lumin" in resp["response"]["result"]["message"]
     u = await core.usage()
     assert u["today"]["cost_usd_micro:voice"] == costs.realtime_micro(1000, 500)
+
+
+def test_browser_voice_relay(fresh_env, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.voice import web_relay
+    app.state.no_scheduler = True
+    monkeypatch.setattr(get_settings(), "gemini_api_key", "k")
+    ws = FakeWS([
+        {"setupComplete": {}},
+        {"serverContent": {"inputTranscription": {"text": "aprinde lumina"}}},
+        {"toolCall": {"functionCalls": [{"id": "1", "name": "home_lights", "args": {"on": True}}]}},
+        {"serverContent": {"modelTurn": {"parts": [{"inlineData": {"data": base64.b64encode(b"\x01\x02").decode()}}]},
+                           "outputTranscription": {"text": "Gata"}}},
+        {"serverContent": {"interrupted": True}, "usageMetadata": {"promptTokenCount": 100, "responseTokenCount": 50}},
+    ])
+    monkeypatch.setattr(web_relay.websockets, "connect", lambda *a, **k: ws)
+    with TestClient(app) as c:
+        assert c.get("/voce").status_code == 200
+        assert c.get("/api/voice/models").status_code == 401
+        c.post("/api/auth/login", json={"pin": "0000"})
+        assert c.get("/api/voice/models").json()["ready"]
+        with c.websocket_connect("/api/voice/live?model=gemini-4-live") as b:
+            got = [b.receive_json()]
+            assert got[0] == {"type": "ready", "model": "gemini-4-live", "tools": got[0]["tools"]}
+            b.send_bytes(b"\0\0" * 800)
+            seen, audio = [], b""
+            while "interrupted" not in seen:
+                m = b.receive()
+                if m.get("bytes"):
+                    audio += m["bytes"]
+                else:
+                    seen.append(json.loads(m["text"])["type"])
+            assert audio == b"\x01\x02" and {"heard", "tool", "said", "cost"} <= set(seen)
+        assert any("realtimeInput" in m for m in ws.sent)
+        assert ws.sent[0]["setup"]["inputAudioTranscription"] == {}

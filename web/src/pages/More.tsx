@@ -39,6 +39,9 @@ export function More() {
             <span className="meta faint">{String(i + 1).padStart(2, "0")}</span><Icon name={p.icon} /><div className="grow">{p.label}</div><span className="faint">›</span>
           </button>
         ))}
+        <a className="row button" href="/voce" style={{ textDecoration: "none", color: "inherit" }}>
+          <span className="meta faint">{String(PAGES.length + 1).padStart(2, "0")}</span><Icon name="chat" /><div className="grow">Voce</div><span className="faint">›</span>
+        </a>
       </div>
       <Projects />
     </>

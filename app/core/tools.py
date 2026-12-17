@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import logging
 import json
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -97,6 +98,9 @@ async def call(name: str, args: dict | None = None, ctx: ToolContext | None = No
         return {"ok": False, "message": str(e)}
     except (ValueError, TypeError, KeyError) as e:
         return {"ok": False, "message": f"Date greșite: {e}"}
+    except Exception as e:  # a device offline must never take down a conversation
+        logging.getLogger("kairo.tools").exception("tool %s failed", name)
+        return {"ok": False, "message": f"N-a mers ({name}): {str(e)[:200]}"}
 
 
 def call_sync(name: str, args: dict | None = None, ctx: ToolContext | None = None) -> dict:

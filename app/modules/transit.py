@@ -245,7 +245,7 @@ def next_bus(destination: str, at: str | None = None) -> dict:
     return {**o, "message": msg}
 
 
-@tool("transit_leave_by", "Când plec ca să ajung la o destinație la o oră dată. Poate crea un angajament „pleacă”.",
+@tool("transit_leave_by", "Când plec ca să ajung la o destinație la o oră dată. Poate crea un plan „pleacă”.",
       {"destination": {"type": "string"}, "arrive_by": {"type": "string", "description": "HH:MM"},
        "create_commitment": {"type": "boolean"}}, required=["destination", "arrive_by"], fast=True)
 def leave_by(destination: str, arrive_by: str, create_commitment: bool = False, ctx: ToolContext | None = None) -> dict:
@@ -274,9 +274,9 @@ def leave_by(destination: str, arrive_by: str, create_commitment: bool = False, 
     msg = f"Ca să ajungi la {d['label']} la {arrive_by}: pleacă la {leave:%H:%M}, {how}."
     out = {"leave": leave.strftime("%H:%M"), "walk": use_walk, "message": msg}
     if create_commitment and leave > clock.now():
-        from app.modules.commitments import add
+        from app.modules.plans import add
         r = add(f"Pleacă spre {d['label'].split('(')[0].strip()}", leave.strftime("%H:%M"), importance=2, ctx=ctx)
-        out["commitment_id"] = r["id"]
+        out["plan_id"] = r["id"]
         out["message"] += " Îți dau de știre la timp."
     return out
 

@@ -3,7 +3,8 @@ cancellation, the core relays audio to Gemini Live and back, runs the tools itse
 page when Sergiu interrupts so playback stops at once. The API key never leaves the core.
 
 Browser → core: binary = PCM16 mono 16 kHz; text = {"type": "text", "text": ...} (typed message).
-Core → browser: binary = PCM16 mono 24 kHz; text = {"type": "ready"|"heard"|"said"|"tool"|"interrupted"|"turn"|"error"|"cost", ...}
+Core → browser: binary = PCM16 mono 24 kHz; text = {"type": "ready"|"heard"|"said"|"tool"|"brain"|"interrupted"|"turn"|"end"|"error"|"cost", ...}
+"end" = Sergiu said he's done ("gata"); the page also hangs up by itself after a few quiet seconds.
 """
 from __future__ import annotations
 
@@ -114,6 +115,10 @@ async def relay(browser: WebSocket, model: str | None = None) -> None:
                         res = []
                         for fc in tc.get("functionCalls", []):
                             await browser.send_json({"type": "tool", "name": fc["name"], "args": fc.get("args") or {}})
+                            if fc["name"] == "end_conversation":  # the page hangs up once the goodbye is played
+                                await browser.send_json({"type": "end"})
+                                res.append({"id": fc.get("id"), "name": fc["name"], "response": {"result": {"ok": True}}})
+                                continue
                             if fc["name"] == "ask_brain":  # Claude works in the background, the voice keeps talking
                                 background.add(asyncio.create_task(ask_in_background(fc)))
                                 continue

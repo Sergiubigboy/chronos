@@ -62,10 +62,10 @@ def set_limit(what: str, usd: float) -> dict:
     return {"message": f"Limita pentru {what}: {usd:.2f}$/zi."}
 
 
-@tool("system_metrics", "Măsurători de folosire pentru ideea de produs: angajamente făcute/amânate/ratate, opriri.",
+@tool("system_metrics", "Măsurători de folosire pentru ideea de produs: planuri făcute/amânate/ratate, opriri.",
       {"days": {"type": "integer"}})
 def metrics(days: int = 30) -> dict:
-    from app.modules.commitments import stats
+    from app.modules.plans import stats
     s = stats(days)
     return {"stats": s, "message": f"Ultimele {days} zile: {s['done']} făcute, {s['postponed']} amânări, {s['missed']} ratate, "
                                    f"rată {s['rate']}%, oprit de {s['assistant_stopped']} ori."}

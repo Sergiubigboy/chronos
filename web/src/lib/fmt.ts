@@ -37,5 +37,5 @@ export function relDay(iso: string) {
   return shortDate(iso);
 }
 export const STATE_RO: Record<string, string> = {
-  planned: "planificat", active: "acum", postponed: "amânat", done: "făcut", missed: "ratat", cancelled: "anulat", excused: "scuzat",
+  planned: "planificat", active: "acum", postponed: "amânat", done: "făcut", missed: "ratat", skipped: "sărit", cancelled: "anulat", excused: "scuzat",
 };

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { toast } from "../lib/toast";
+import { go } from "../lib/nav";
+import { Icon } from "../components/Icon";
 import { Label, Stepper, Toggle } from "../components/ui";
 
 type Pref = { key: string; type: string; label: string; group: string; help?: string; value: any; min?: number; max?: number; step?: number; choices?: string[] };
@@ -25,12 +27,12 @@ export function Settings() {
     const t = dark ? "dark" : "light";
     document.documentElement.dataset.theme = t; localStorage.setItem("kairo-theme", t); setTheme(t);
   }
-  if (!s) return <div className="topbar"><h1>Setări</h1></div>;
+  if (!s) return null;
   const groups = [...new Set(s.prefs.map((p) => p.group))];
 
   return (
     <>
-      <div className="topbar"><h1>Setări</h1></div>
+      <div className="topbar"><button className="btn ghost small" onClick={() => go("tu")}><Icon name="back" size={18} />Tu</button><h1>Setări</h1></div>
       <p className="muted" style={{ marginTop: 0, fontSize: 14 }}>Totul e reglabil, ca să testezi ce merge. Poți schimba la fel și vorbind: „pune 3 jetoane pe zi”.</p>
 
       <section className="section">
@@ -53,7 +55,7 @@ export function Settings() {
                 {p.type === "choice" && <div className="seg" style={{ width: "100%" }}>{p.choices!.map((c) =>
                   <button key={c} aria-pressed={String(p.value) === c} onClick={() => set(p.key, c)}>{CHOICE_RO[c] || c}</button>)}</div>}
                 {p.type === "ladder" && <Ladder value={String(p.value)} onChange={(v) => set(p.key, v)} />}
-                {p.type === "str" && <input className="input" style={{ maxWidth: 160 }} defaultValue={p.value} onBlur={(e) => e.target.value !== p.value && set(p.key, e.target.value)} />}
+                {(p.type === "str" || p.type === "time" || p.type === "times") && <input className="input" style={{ maxWidth: p.type === "times" ? 200 : 160 }} inputMode={p.type === "str" ? undefined : "numeric"} defaultValue={p.value} onBlur={(e) => e.target.value !== p.value && set(p.key, e.target.value)} />}
               </div>
             ))}
           </div>

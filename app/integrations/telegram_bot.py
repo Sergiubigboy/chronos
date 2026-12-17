@@ -1,5 +1,5 @@
 """Telegram bot – a separate process, one allowed user. Talks to the core over HTTP + WebSocket,
-so it shares the single brain, memory and commitments.  Run: python -m app.integrations.telegram_bot
+so it shares the single brain, memory and plans.  Run: python -m app.integrations.telegram_bot
 """
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ def build(bot: Bot, core: Core) -> Dispatcher:
 
     @dp.message(Command("azi"), owner)
     async def azi(m: Message):
-        r = await core.tool("commitments_list", {"scope": "today"})
+        r = await core.tool("plans_list", {"scope": "today"})
         await m.answer(r["message"])
 
     @dp.message(Command("bani"), owner)
@@ -120,7 +120,7 @@ def build(bot: Bot, core: Core) -> Dispatcher:
 
 
 async def forward_events(bot: Bot) -> None:
-    """Proactive messages from the core (commitments, rituals) → Telegram."""
+    """Proactive messages from the core (plans, rituals) → Telegram."""
     s = get_settings()
     url = s.core_url.replace("http", "ws", 1) + "/api/ws"
     while True:

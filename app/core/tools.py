@@ -77,6 +77,9 @@ def _coerce(t: Tool, args: dict) -> dict:
 
 async def call(name: str, args: dict | None = None, ctx: ToolContext | None = None) -> dict:
     t = REGISTRY.get(name)
+    if not t and not _loaded:
+        load_all()
+        t = REGISTRY.get(name)
     if not t:
         return {"ok": False, "message": f"Nu știu unealta „{name}”."}
     ctx = ctx or ToolContext()
@@ -128,7 +131,7 @@ def load_all() -> None:
     if _loaded:
         return
     import importlib
-    for m in ("finance", "journal", "commitments", "routines", "meals", "health", "home",
+    for m in ("finance", "journal", "plans", "meals", "health", "home",
               "transit", "memory", "system", "dev", "projects"):
         importlib.import_module(f"app.modules.{m}")
     _loaded = True

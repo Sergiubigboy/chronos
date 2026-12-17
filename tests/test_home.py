@@ -7,7 +7,8 @@ import pytest
 from app.core import clock
 from app.core.tools import call
 from app.integrations import home_assistant, wled
-from app.modules import routines
+from app.modules import actions as house
+from app.modules import plans as pl
 
 
 @pytest.fixture(autouse=True)
@@ -20,27 +21,26 @@ def sims():
     home_assistant.set_ha(None)
 
 
-async def test_wake_routine_from_one_sentence(fresh_env, sims):
+async def test_wake_up_from_one_sentence(fresh_env, sims):
     w, h = sims
-    r = await call("routines_wake", {"at": "07:00", "when": "mâine"})
+    r = await call("plans_wake", {"at": "07:00", "when": "mâine"})
     assert r["ok"] and "06:50" in r["message"]
-    assert r["next_at"] == "2026-12-18T06:50:00"
-    tl = routines.timeline("2026-12-18")
-    steps = tl["items"][0]["steps"]
-    assert [s["at"] for s in steps] == ["06:50", "06:50", "07:00", "07:00", "07:04"]
+    day = pl.day_view(datetime(2026, 12, 18).date())
+    wake = day["items"][0]
+    assert wake["title"] == "Trezire" and wake["time"] == "07:00" and "Lumină 85%" in wake["actions"]
     # simulate the morning
     clock.freeze(datetime(2026, 12, 18, 6, 50))
-    rid = routines.due(clock.now())
-    assert rid == [r["id"]]
-    res = await routines.run_routine(rid[0], speed=0)
+    acts = pl.due_actions()
+    assert [a["type"] for a in acts] == ["run_actions"]
+    log = await house.run(acts[0]["steps"], speed=0)
     assert w.history[0]["bri"] == 1 and w.history[1]["tt"] == 600 and w.history[1]["bri"] == round(85 * 2.55)
     played = [c for c in h.calls if c["service"] == "music_assistant.play_media"]
     assert played and played[0]["data"]["media_id"] == "Morning Chill"
     vols = [c["data"]["volume_level"] for c in h.calls if c["service"] == "media_player.volume_set"]
     assert vols[0] == 0.08 and abs(vols[-1] - 0.35) < 1e-9
-    assert any("Briefing" in line for line in res["log"])
-    # one-shot: disabled after running
-    assert fresh_env.scalar("SELECT enabled FROM routines WHERE id = ?", (r["id"],)) == 0
+    assert any("Briefing" in line for line in log)
+    # runs once
+    assert pl.due_actions() == []
 
 
 async def test_music_falls_back_to_google_assistant(fresh_env, sims):
@@ -64,8 +64,8 @@ async def test_lights_scene_ac(fresh_env, sims):
 
 def test_sun_times_are_plausible(fresh_env):
     from datetime import date
-    sr = routines.sun_time(date(2026, 12, 21))
-    ss = routines.sun_time(date(2026, 12, 21), "sunset")
+    sr = house.sun_time(date(2026, 12, 21))
+    ss = house.sun_time(date(2026, 12, 21), "sunset")
     assert "07:40" <= sr.strftime("%H:%M") <= "08:05"
     assert "16:20" <= ss.strftime("%H:%M") <= "16:45"
 
@@ -105,7 +105,7 @@ async def test_transit_next_and_leave_by(fresh_env, tmp_path):
     assert r["walk_min"] > 20 and not r["walk_better"]
     lb = await call("transit_leave_by", {"destination": "sala", "arrive_by": "18:00", "create_commitment": True})
     # walking (~32 min) lets him leave later than the 17:20 bus, so walking wins
-    assert lb["leave"] == "17:28" and lb["walk"] and lb["commitment_id"]
+    assert lb["leave"] == "17:28" and lb["walk"] and lb["plan_id"]
 
 
 def test_old_chronos_env_names_are_understood(tmp_path):

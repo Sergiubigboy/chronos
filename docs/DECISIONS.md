@@ -68,3 +68,15 @@ Assumptions taken while building without asking (BRIEF rule 2). Newest at the bo
     arrives (in tests, the 2.5 model invented a sum; gemini-live-1 waited correctly).
 25. **Voice in the browser** (`/voce`) for laptop and phone: the browser does echo cancellation, so barge-in
     works on speakers; the core relays audio and keeps the API key. Python 3.10+ supported for laptops.
+26. **v2: you talk, Kairo fills in** (Sergiu, 17 Dec). Angajamente, Rutine, Casă and Corp pages are gone.
+    One model: moments (done) → habits (series) → plans (a day's item). Pages: Azi, Bani, Jurnal, Tu.
+27. **Promises are strict, habits are soft.** What he says he will do escalates; what Kairo learned asks once and
+    then lets go. A learned habit becomes strict only if he says so. A plan may have no hour (reminders at
+    `flex_checkpoints`, missed at `day_end`).
+28. **Habits are learned in code, nightly**: same first word stem on ≥`learn_min_days` days in 21 days; weekdays that
+    appear in at least half the weeks and cover ≥75% of the days; hour = median if the spread is ≤90 min.
+    Sundays the brain also reads the journal (`habits.md`). Forgotten habits are never re-learned.
+29. **Money is projects-centric.** No standalone stock: stock belongs to a business project; Personal is a project;
+    unassigned items go to „Diverse”. Migration 002 moves old data.
+30. **Voice hangs up by itself** after `voice_idle_end_s` of silence or when the voice model calls
+    `end_conversation` („gata”, „mersi, atât”). `/voce` redirects to the main site with the talk sheet open.

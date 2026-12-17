@@ -1,4 +1,4 @@
-# Mesaje pentru angajamente
+# Mesaje pentru planuri
 # Format: ## <tip>.<ton>, apoi variante pe linii care încep cu „- ”. {title}, {time}, {tokens} se înlocuiesc.
 
 ## telegram.gentle
@@ -48,3 +48,24 @@
 
 ## missed.firm
 - „{title}” – ratat. Diseară vreau să înțeleg de ce.
+
+## flex.gentle
+- Azi ai zis că faci: {title}. Când îl bagi?
+- Nu uita de „{title}” azi. Îți găsești un moment?
+
+## flex.normal
+- Azi: {title}. Încă deschis.
+- „{title}” e pe azi. Când îl faci?
+
+## flex.firm
+- „{title}” e pe azi și n-ai început. Când?
+
+## checkin.gentle
+- Ai făcut azi: {title}?
+- Cum a mers azi cu {title}?
+
+## checkin.normal
+- {title} azi – făcut?
+
+## checkin.firm
+- {title} azi – făcut?

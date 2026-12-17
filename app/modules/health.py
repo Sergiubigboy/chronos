@@ -50,7 +50,11 @@ def log_gym(kind: str = "sala", note: str = "", date: str | None = None) -> dict
     db.insert("gym_sessions", {"date": d, "kind": kind, "note": note})
     since = (clock.today() - timedelta(days=6)).isoformat()
     n = db.scalar("SELECT COUNT(*) FROM gym_sessions WHERE date >= ?", (since,))
-    return {"message": f"Bravo. {n} {'antrenament' if n == 1 else 'antrenamente'} în ultimele 7 zile."}
+    from app.modules.plans import life_log
+    r = life_log("Sală" if kind in ("sala", "sală", "gym") else kind.capitalize(), when=d if d != clock.today().isoformat() else None,
+                 source="sală")
+    tail = f" ✓ {r['closed']}" if r.get("closed") else ""
+    return {"message": f"Bravo. {n} {'antrenament' if n == 1 else 'antrenamente'} în ultimele 7 zile.{tail}"}
 
 
 @tool("health_set_goal", "Setează greutatea țintă (kg).", {"kg": {"type": "number"}}, required=["kg"])

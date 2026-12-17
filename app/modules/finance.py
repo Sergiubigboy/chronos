@@ -338,7 +338,8 @@ def list_transactions(days: int | None = None, project: str | None = None, accou
 
 # ── stock & sales ───────────────────────────────────────────────────
 
-@tool("finance_buy_stock", "Notează marfă cumpărată pentru revânzare (Pokémon, haine…). Scade banii din cont.",
+@tool("finance_buy_stock", "Notează marfă cumpărată pentru revânzare. Stocul stă mereu într-un proiect (Pokémon, Haine…). "
+      "Scade banii din cont.",
       {"name": {"type": "string"}, "total_cost": {"type": "number"}, "quantity": {"type": "integer"},
        "project": {"type": "string"}, "account": {"type": "string"}, "estimated_unit_value": {"type": "number"},
        "date": {"type": "string"}}, required=["name", "total_cost"])
@@ -349,7 +350,10 @@ def buy_stock(name: str, total_cost: float, quantity: int = 1, project: str | No
     cost = to_minor(total_cost)
     unit = cost // qty
     _, g_proj = infer_category(name)
-    proj = _find_project(project) or _find_project(g_proj) or _find_project("personal")
+    proj = _find_project(project) or _find_project(g_proj)
+    if not proj or proj.get("kind") == "personal":
+        names = ", ".join(p["name"] for p in business_projects())
+        raise ToolError(f"Pentru ce proiect e marfa „{name}”? Am: {names}.")
     acc = _find_account(account)
     day = date or clock.today().isoformat()
     with db.tx():
@@ -457,11 +461,14 @@ def settle_sale(sale_id: int, account: str | None = None) -> dict:
     return {"message": f"Am încasat {fmt(s['total_minor'] - s['fees_minor'])} pentru {s['name']}."}
 
 
-@tool("finance_stock", "Stocul curent: ce ai pe raft, cât te-a costat și de câte zile stă.", fast=True)
-def stock() -> dict:
+@tool("finance_stock", "Stocul: ce ai pe raft, pe proiecte, cât te-a costat și de câte zile stă.",
+      {"project": {"type": "string"}}, fast=True)
+def stock(project: str | None = None) -> dict:
     db = get_db()
-    rows = db.all("""SELECT i.*, p.name AS project_name FROM items i LEFT JOIN projects p ON p.id = i.project_id
-                     WHERE qty_remaining > 0 ORDER BY date_bought""")
+    p = _find_project(project) if project else None
+    rows = db.all("""SELECT i.*, p.name AS project_name, p.slug AS project FROM items i LEFT JOIN projects p ON p.id = i.project_id
+                     WHERE qty_remaining > 0 AND (? IS NULL OR i.project_id = ?) ORDER BY date_bought""",
+                  (p["id"] if p else None, p["id"] if p else None))
     today = clock.today()
     for r in rows:
         try:
@@ -471,8 +478,12 @@ def stock() -> dict:
         r.pop("legacy_json", None)
     cost = sum(r["unit_cost_minor"] * r["qty_remaining"] for r in rows)
     value = sum(r["estimated_value_minor"] * r["qty_remaining"] for r in rows)
-    sales = db.all("SELECT id, name, qty, total_minor, fees_minor, profit_minor, status, platform, date_sold "
-                   "FROM sales ORDER BY date_sold DESC, id DESC LIMIT 100")
+    sales = db.all("""SELECT s.id, s.name, s.qty, s.total_minor, s.fees_minor, s.profit_minor, s.status, s.platform, s.date_sold
+                      FROM sales s LEFT JOIN items i ON i.id = s.item_id
+                      LEFT JOIN transactions t ON t.sale_id = s.id
+                      WHERE ? IS NULL OR i.project_id = ? OR t.project_id = ?
+                      GROUP BY s.id ORDER BY s.date_sold DESC, s.id DESC LIMIT 100""",
+                   (p["id"] if p else None, p["id"] if p else None, p["id"] if p else None))
     pending = sum(s["total_minor"] for s in sales if s["status"] == "pending")
     return {"items": rows, "sales": sales, "stock_cost_minor": cost, "stock_value_minor": value,
             "pending_minor": pending,
@@ -642,12 +653,58 @@ def projects() -> dict:
     return {"projects": rows, "message": ", ".join(f"{p['name']} {fmt(p['profit_minor'], sign=True)}" for p in rows)}
 
 
-@tool("finance_add_project", "Adaugă un proiect nou pentru etichetarea banilor.",
-      {"name": {"type": "string"}}, required=["name"])
-def add_project(name: str) -> dict:
+@tool("finance_add_project", "Adaugă un proiect nou (o afacere, un hobby care costă/aduce bani). Banii și stocul lui stau acolo.",
+      {"name": {"type": "string"}, "note": {"type": "string", "description": "o propoziție: ce e"}}, required=["name"])
+def add_project(name: str, note: str = "") -> dict:
     slug = _norm(name).replace(" ", "")[:20]
-    get_db().insert("projects", {"slug": slug, "name": name}, or_ignore=True)
+    get_db().insert("projects", {"slug": slug, "name": name, "note": note}, or_ignore=True)
     return {"message": f"Proiect nou: {name}."}
+
+
+def business_projects() -> list[dict]:
+    return get_db().all("SELECT * FROM projects WHERE archived = 0 AND kind = 'business' ORDER BY id")
+
+
+def projects_overview() -> list[dict]:
+    """Every project as one card: this month's money, all-time profit, stock on the shelf."""
+    db = get_db()
+    t = clock.today()
+    m_start = t.replace(day=1).isoformat()
+    month = {p["id"]: p for p in project_profit(m_start, t.isoformat())}
+    out = []
+    for p in project_profit():
+        meta = db.one("SELECT kind, note, archived, color FROM projects WHERE id = ?", (p["id"],))
+        if meta["archived"]:
+            continue
+        mo = month.get(p["id"], {})
+        items = db.one("SELECT COUNT(*) n, COALESCE(SUM(qty_remaining),0) q FROM items WHERE project_id = ? AND qty_remaining > 0",
+                       (p["id"],))
+        last = db.scalar("SELECT MAX(date) FROM transactions WHERE project_id = ? AND deleted_at IS NULL", (p["id"],))
+        out.append({**p, **meta, "month_in": mo.get("income", 0), "month_out": mo.get("spent", 0),
+                    "month_profit": mo.get("income", 0) - mo.get("spent", 0), "stock_items": items["n"],
+                    "stock_qty": items["q"], "last_date": last})
+    out.sort(key=lambda x: (x["kind"] != "personal", -(x["month_in"] + x["month_out"]), -(x["income"] + x["spent"])))
+    return out
+
+
+@tool("finance_project", "Un proiect în detaliu: bani luna asta și de la început, profit, stoc, vânzări, ultimele mișcări.",
+      {"project": {"type": "string"}}, required=["project"], fast=True)
+def project_detail(project: str) -> dict:
+    p = _find_project(project)
+    if not p:
+        raise ToolError(f"Nu găsesc proiectul „{project}”.")
+    card = next(x for x in projects_overview() if x["id"] == p["id"]) if not p["archived"] else {**p}
+    st = stock(p["slug"])
+    tx = list_transactions(project=p["slug"], limit=40)["transactions"]
+    t = clock.today()
+    cats = get_db().all("""SELECT COALESCE(category,'altele') c, SUM(amount_minor) s FROM transactions
+        WHERE deleted_at IS NULL AND direction='out' AND kind NOT IN ('transfer','adjust') AND project_id = ? AND date >= ?
+        GROUP BY c ORDER BY s DESC LIMIT 6""", (p["id"], t.replace(day=1).isoformat()))
+    msg = (f"{p['name']}: luna asta intrat {fmt(card.get('month_in', 0))}, ieșit {fmt(card.get('month_out', 0))}; "
+           f"profit de la început {fmt(card.get('profit_minor', 0), sign=True)}; stoc {fmt(st['stock_cost_minor'])} la cost.")
+    return {"project": card, "items": st["items"], "sales": st["sales"][:30], "stock_cost_minor": st["stock_cost_minor"],
+            "stock_value_minor": st["stock_value_minor"], "pending_minor": st["pending_minor"], "transactions": tx,
+            "categories": cats, "message": msg}
 
 
 @tool("finance_add_category", "Adaugă o categorie nouă de cheltuieli, cu cuvinte cheie care o recunosc.",

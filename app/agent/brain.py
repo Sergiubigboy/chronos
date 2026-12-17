@@ -150,16 +150,18 @@ class ClaudeBackend:
 # ── the brain ────────────────────────────────────────────────────────
 
 def context_line() -> str:
-    from app.modules import commitments as cm
     from app.modules import meals
+    from app.modules import plans as pl
     now = clock.now()
-    open_ = get_db().all("SELECT id, title, due_at, state FROM commitments WHERE state IN ('active','postponed') OR "
-                         "(state = 'planned' AND substr(due_at,1,10) = ?) ORDER BY due_at LIMIT 8", (now.date().isoformat(),))
-    oc = "; ".join(f"#{c['id']} {c['due_at'][11:16]} {c['title']} ({cm.label_state(c['state'])})" for c in open_) or "nimic"
+    pl.materialize()
+    open_ = get_db().all("SELECT id, title, at, state FROM plans WHERE mine = 1 AND (state IN ('active','postponed') OR "
+                         "(state = 'planned' AND day = ?)) ORDER BY at IS NULL, at LIMIT 8", (now.date().isoformat(),))
+    oc = "; ".join(f"#{c['id']} {(c['at'] or '')[11:16] or 'oricând'} {c['title']} ({pl.label_state(c['state'])})"
+                   for c in open_) or "nimic"
     k = meals.today_kcal()
     days = ["luni", "marți", "miercuri", "joi", "vineri", "sâmbătă", "duminică"]
-    return (f"[context: {days[now.weekday()]} {now:%Y-%m-%d %H:%M}; ton: {cm.tone()}; jetoane amânare: {cm.tokens_left()}; "
-            f"angajamente: {oc}; mâncare azi ~{k['kcal_mid']}/{k['target']} kcal]")
+    return (f"[context: {days[now.weekday()]} {now:%Y-%m-%d %H:%M}; ton: {pl.tone()}; jetoane amânare: {pl.tokens_left()}; "
+            f"planuri azi: {oc}; mâncare azi ~{k['kcal_mid']}/{k['target']} kcal]")
 
 
 class Brain:

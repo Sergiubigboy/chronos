@@ -118,8 +118,8 @@ function Writer({ day, onSaved }: { day: string; onSaved: () => void }) {
 
   async function save() {
     if (!text.trim()) return;
-    const r = await api.tool("journal_add", { text, day });
-    toast(r.message); setText(""); onSaved();
+    const r = await api.tool<{ ok: boolean; message: string; noted?: string }>("journal_add", { text, day });
+    toast(r.noted || r.message); setText(""); onSaved();
   }
   function dictate() {
     if (!SR) return;
@@ -137,7 +137,7 @@ function Writer({ day, onSaved }: { day: string; onSaved: () => void }) {
   return (
     <section className="section">
       <Label idx="00">Azi</Label>
-      <textarea className="textarea" placeholder="Ce s-a întâmplat azi?" value={text} onChange={(e) => setText(e.target.value)} />
+      <textarea className="textarea" placeholder="Ce s-a întâmplat azi? Ce vrei să faci mâine? Kairo notează singur ce reiese." value={text} onChange={(e) => setText(e.target.value)} />
       <div className="between mt">
         <div className="row-actions">
           {SR && <button className="btn icon" aria-label="Dictează" onClick={dictate} style={listening ? { borderColor: "var(--signal)", color: "var(--signal)" } : undefined}><Icon name="mic" /></button>}

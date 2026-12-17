@@ -1,6 +1,6 @@
 """Meals are part of the conversation, not a separate app: a photo or a sentence logs a meal
-(with a calorie *range*), and daily meal windows are ordinary commitments in the same
-negotiation engine. Today's total shows as one line on the Today screen."""
+(with a calorie *range*), and daily meal windows are ordinary habits in the same
+plans engine. Today's total shows as one line on the Today screen."""
 from __future__ import annotations
 
 from app.core import clock
@@ -39,7 +39,7 @@ def log(description: str, kcal_low: int, kcal_high: int, protein_g: int | None =
     get_db().insert("meals", {"ts": clock.iso(now), "day": clock.logical_day().isoformat(), "description": description,
                               "kcal_low": lo, "kcal_high": hi, "protein_g": protein_g, "photo": photo,
                               "source": ctx.channel if ctx else "web"})
-    closed = _close_open_meal_commitment(photo is not None)
+    closed = _close_open_meal_plan(photo is not None)
     t = today_kcal()
     msg = f"{description}: ~{lo}–{hi} kcal. Azi ~{t['kcal_mid']} din {t['target']} ({t['pct']}%)."
     if closed:
@@ -47,23 +47,22 @@ def log(description: str, kcal_low: int, kcal_high: int, protein_g: int | None =
     return {"message": msg, "today": t}
 
 
-def _close_open_meal_commitment(with_photo: bool) -> str | None:
-    from app.modules import commitments as cm
+def _close_open_meal_plan(with_photo: bool) -> str | None:
+    from app.modules import plans as pl
     db = get_db()
-    rows = db.all("SELECT * FROM commitments WHERE state IN ('active','postponed','planned') "
-                  "AND due_at <= ? ORDER BY CASE state WHEN 'active' THEN 0 ELSE 1 END, due_at",
-                  (clock.iso(clock.now().replace(hour=23, minute=59)),))
+    now = clock.now()
+    rows = db.all("SELECT * FROM plans WHERE mine = 1 AND state IN ('active','postponed','planned') AND day <= ? "
+                  "ORDER BY CASE state WHEN 'active' THEN 0 ELSE 1 END, at", (now.date().isoformat(),))
     for c in rows:
         if any(w in c["title"].lower() for w in MEAL_WORDS):
-            start = c["due_at"]
+            start = pl._dt(c["at"])
             # only meals whose window has started (or starts within the hour)
-            if start <= clock.iso(clock.now().replace(microsecond=0)) or c["state"] == "active" or \
-                    (clock.now() - cm._dt(start)).total_seconds() > -3600:
+            if c["state"] == "active" or start is None or (now - start).total_seconds() > -3600:
                 try:
-                    cm._move(c, "done")
-                    cm._event(c["id"], "evidence", "photo" if with_photo else "reply")
+                    pl._move(c, "done")
+                    pl._event(c["id"], "evidence", "photo" if with_photo else "reply")
                     return c["title"]
-                except cm.TransitionError:
+                except pl.TransitionError:
                     continue
     return None
 
@@ -77,24 +76,23 @@ def today() -> dict:
             "message": f"Azi ~{t['kcal_mid']} kcal din {t['target']} ({t['meals']} {'masă' if t['meals'] == 1 else 'mese'})."}
 
 
-@tool("meals_setup_daily", "Pornește (sau oprește) mesele zilnice ca angajamente cu fereastră (mic dejun, prânz, cină).",
+@tool("meals_setup_daily", "Pornește (sau oprește) mesele zilnice ca obiceiuri cu fereastră (mic dejun, prânz, cină).",
       {"enabled": {"type": "boolean"}, "importance": {"type": "integer", "description": "1 = doar mesaj, 2 = insistă normal"}})
 def setup_daily(enabled: bool = True, importance: int = 2) -> dict:
-    from app.modules import commitments as cm
+    from app.modules import plans as pl
     db = get_db()
     if not enabled:
         n = 0
-        for c in db.all("SELECT * FROM commitments WHERE state = 'planned' AND recurrence IS NOT NULL AND title LIKE 'Mănâncă:%'"):
-            cm._move(c, "cancelled")
+        for h in db.all("SELECT id FROM habits WHERE status = 'activ' AND title LIKE 'Mănâncă:%'"):
+            pl.habits_forget(id=h["id"])
             n += 1
         return {"message": f"Am oprit mesele zilnice ({n})."}
     created = 0
     plan = db.kv_get("meals.plan", DEFAULT_PLAN)
     for p in plan:
-        if db.one("SELECT id FROM commitments WHERE title = ? AND state IN ('planned','active','postponed')", (p["title"],)):
+        if db.one("SELECT id FROM habits WHERE title = ? AND status = 'activ'", (p["title"],)):
             continue
-        cm.add(p["title"], p["from"], kind="window", until=p["until"], importance=importance, recurrence="daily",
-               ctx=ToolContext(channel="agent"))
+        pl._create_habit(p["title"], "daily", p["from"], p["until"], strict=int(importance >= 2), importance=importance)
         created += 1
     return {"message": f"Mesele zilnice sunt pornite ({created} ferestre noi): " +
                        ", ".join(f"{p['title'][10:]} {p['from']}–{p['until']}" for p in plan) + "."}

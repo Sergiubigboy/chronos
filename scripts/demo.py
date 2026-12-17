@@ -55,30 +55,39 @@ async def main() -> None:
 
     for kg, d in ((72.1, 56), (72.4, 42), (72.9, 28), (73.0, 14), (73.4, 2)):
         await call("health_log_weight", {"kg": kg, "date": (now - timedelta(days=d)).date().isoformat()})
-    for d in (1, 3, 5):
-        await call("health_log_gym", {"kind": "sală", "date": (now - timedelta(days=d)).date().isoformat()})
     db.insert("meals", {"ts": clock.iso(now.replace(hour=9, minute=40)), "day": now.date().isoformat(), "description": "ovăz cu banane și unt de arahide",
                         "kcal_low": 600, "kcal_high": 750, "source": "telegram"})
-    db.insert("meals", {"ts": clock.iso(now.replace(hour=13, minute=20)), "day": now.date().isoformat(), "description": "paste cu pui",
-                        "kcal_low": 750, "kcal_high": 900, "source": "telegram"})
+
+    # what he did in the last three weeks (said, written, gym) → Kairo learns the habits by itself
+    from app.modules import plans as pl
+    for d in range(21, 0, -1):
+        day = now - timedelta(days=d)
+        if day.weekday() in (0, 2, 4):
+            clock.freeze(day.replace(hour=18, minute=random.choice((5, 10, 20)), second=0, microsecond=0))
+            await call("health_log_gym", {"kind": "sală"})
+        if day.weekday() in (1, 3):
+            clock.freeze(day.replace(hour=19, minute=0, second=0, microsecond=0))
+            await call("life_log", {"what": "am ținut cursul de cycling"})
+    clock.freeze(now.replace(hour=3, minute=30))
+    pl.learn(notify=False)
+    clock.freeze(None)
 
     base = now.replace(second=0, microsecond=0)
-    for title, h, kw in (("Sună contabilul pentru Moviris", -1, {}), ("Sală – picioare", 2, {"importance": 3}),
-                         ("Postează reel cu suporturile printate", 4, {}), ("Pregătește playlist cycling", 7, {"recurrence": "weekly:TU,TH"})):
-        when = (base + timedelta(hours=h)).strftime("%H:%M") if 0 <= (base + timedelta(hours=h)).hour else "23:00"
-        await call("commitments_add", {"title": title, "when": when, **kw})
-    from app.modules.commitments import due_actions
-    clock.freeze(base)
-    due_actions()
-    clock.freeze(None)
-    await call("commitments_add", {"title": "Mănâncă: cină", "when": "19:00", "kind": "window", "until": "21:00", "recurrence": "daily"})
-    await call("routines_wake", {"at": "07:30", "when": "daily"})
-    await call("routines_create", {"name": "Seara liniștită", "trigger": {"type": "sun", "event": "sunset", "offset_min": 30}, "template": "seara"})
+    await call("plans_add", {"title": "Sună contabilul pentru Moviris", "when": (base + timedelta(hours=1)).strftime("%H:%M")})
+    await call("plans_add", {"title": "Postează reel cu suporturile printate", "when": "azi"})
+    await call("plans_add", {"title": "Termină designul pentru suportul de căști", "when": "mâine"})
+    await call("plans_add", {"title": "Trimite factura la Moviris", "when": "vineri"})
+    await call("plans_add", {"title": "Mănâncă: cină", "when": "19:00", "until": "21:00", "repeat": "zilnic"})
+    await call("plans_wake", {"at": "07:30", "when": "zilnic"})
+    h = db.one("SELECT id FROM habits WHERE title = 'Seara' OR title LIKE 'Seara%'")
+    if not h:
+        hid = pl._create_habit("Seara liniștită", "daily", "22:00", mine=0, actions=__import__("app.modules.actions", fromlist=["x"]).TEMPLATES["seara"]["steps"])
+        _ = hid
     from app.core.notify import log_message
     log_message("user", "telegram", "am dat 45 de lei pe filament PETG")
     log_message("assistant", "telegram", "−45 lei · filament PETG · Print 3D · Cash. Scrie „anulează” dacă am greșit.", {"via": "quick"})
-    log_message("assistant", "scheduler", "Sală – picioare, la 18:00. Te ții de plan?",
-                {"buttons": [[{"text": "Fac acum ✓", "data": "done:2"}, {"text": "Peste 30 min", "data": "post:2:+30m"}]]})
+    log_message("user", "voice", "mâine vreau să termin designul pentru suportul de căști")
+    log_message("assistant", "voice", "Notat pe mâine. Îți amintesc pe la prânz dacă nu te-ai apucat.", {"via": "claude"})
     cfg = s.data_dir / "config"
     cfg.mkdir(parents=True, exist_ok=True)
     print("demo data ready in", s.data_dir)

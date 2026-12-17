@@ -10,11 +10,11 @@ Pe scurt: Kairo e construit de la zero în repo-ul `chronos`, pe branch-ul `main
 
 **Creierul.** Un singur Claude (prin abonament, cu `claude setup-token`) folosit de Telegram, site și voce, cu aceleași unelte și aceeași memorie. Frazele simple („am dat 45 pe filament”, „am vândut boosterul cu 120”, „cântăresc 73”, „jurnal: …”, „anulează”) sunt înțelese instant și fără internet, înainte să ajungă la Claude.
 
-**Angajamente cu negociere.** Ce promiți se ține minte. La ora stabilită primești mesaj pe Telegram cu butoane (Fac acum / Peste 30 min / Altă oră / Nu azi). Dacă nu răspunzi, Kairo urcă pe scara de insistență: Telegram → voce pe birou → LED-uri pulsate → insistă → ratat. Ai jetoane de amânare pe zi, ieșiri de urgență pe lună, mod „plecat” (vacanța nu contează ca eșec), dovezi (răspuns, poză sau tag NFC), ton adaptiv și un raport opțional pentru un prieten-arbitru. **Toate se reglează din Setări** sau din chat („pune 3 jetoane pe zi”).
+**Planuri (tu vorbești, Kairo completează).** Nu mai ai formulare. Spui „mâine vreau să merg la sală” (cu sau fără oră) și apare un plan pe ziua aceea. Spui sau scrii în jurnal „am fost la sală” și planul se închide singur sau se notează ce ai făcut. Din ce faci de câteva ori pe săptămână, Kairo învață obiceiuri (de ex. sală luni/miercuri/vineri la 18:10) și te întreabă o dată dacă să le țină. Promisiunile spuse sunt stricte: Telegram → voce pe birou → LED-uri → insistă → ratat; fără oră, te întreabă de câteva ori pe zi. Obiceiurile învățate sunt blânde: o întrebare, apoi trec. Jetoane de amânare, ieșiri de urgență, mod „plecat”, dovezi, ton adaptiv, raport pentru arbitru: **toate se reglează din Setări** sau din chat.
 
 **Rituri.** Briefing dimineața, planificare seara, raport săptămânal, raport de bani, backup noaptea (păstrează 14 copii).
 
-**Rutine.** Se creează vorbind („mâine mă trezesc la 7, fă-mi trezirea obișnuită”). Pe site le muți trăgând de ele pe cronologie. Pot porni la oră, la răsărit sau apus, ori după un eveniment.
+**Acțiuni de casă.** Ce era „rutină” e acum un plan sau un obicei cu acțiuni atașate („mâine mă trezesc la 7” = plan de trezire cu lumini și muzică; „seara liniștită” = obicei cu acțiunile de seară).
 
 **Casă.** LED-uri WLED, Home Assistant (aer condiționat, prezență la birou), muzică pe boxa Google. Muzica merge întâi prin Music Assistant, iar dacă nu merge, prin vechiul truc Google Assistant: „play … on Sergiu speaker”. Mai ai vremea (Open-Meteo) și autobuzele (GTFS de la transportlocal.ro), cu „când să plec ca să ajung la 18”.
 
@@ -91,7 +91,7 @@ Ca să încerci vocea și site-ul pe laptop:
    ```
    git clone -b main https://github.com/sergiubigboy/chronos.git
    ```
-3. Dublu-click pe `chronos\deploy\laptop.bat`. Prima dată îți cere cheia Gemini și, opțional, tokenul Claude. Apoi pornește Kairo și deschide singur pagina de voce (`http://localhost:8420/voce`), unde intri cu PIN-ul 0000.
+3. Dublu-click pe `chronos\deploy\laptop.bat`. Prima dată îți cere cheia Gemini și, opțional, tokenul Claude. Apoi pornește Kairo și deschide singur pagina de voce (`http://localhost:8420/?voce=1`), unde intri cu PIN-ul 0000.
 4. Apeși pe cercul portocaliu și vorbești liber. Îl poți întrerupe oricând, iar pe ecran vezi ce a auzit și ce a răspuns. Merge și cu boxele laptopului, pentru că browserul anulează ecoul. La „detalii” vezi și schimbi modelul de voce.
 
 Fără tokenul Claude, vocea răspunde singură la conversație liberă, dar nu are creierul principal pentru planuri sau analize. Site-ul complet apare doar dacă ai și Node.js instalat; altfel merge doar pagina de voce.
@@ -119,7 +119,7 @@ Fără tokenul Claude, vocea răspunde singură la conversație liberă, dar nu 
 
 ## 5. Recomandări
 
-1. Rulează întâi doar `kairo-core` și Telegram o săptămână, cu negocierea pe valorile implicite. Apoi umblă la butoanele din Setări. Întreabă-l pe Telegram „cum am stat cu angajamentele luna asta?”, ca să vezi câte ai făcut, amânat și ratat.
+1. Rulează întâi doar `kairo-core` și Telegram o săptămână, cu negocierea pe valorile implicite. Apoi umblă la butoanele din Setări. Întreabă-l pe Telegram „cum am stat cu planurile luna asta?”, ca să vezi câte ai făcut, amânat și ratat.
 2. Fă backup-ul de noapte și pe un stick sau în cloud: `BACKUP_DIR=/media/usb/kairo` în `.env`.
 3. Când pornești modul dev, rulează-l sub un utilizator Linux separat, care nu are drept de citire pe `data/` și `.env` (`chmod 700 data`, `chmod 600 .env` sunt deja puse de instalare).
 4. Schimbă PIN-urile și păstrează `.env` doar pe Pi. Repo-ul e public: nu pune niciodată adresa sau date personale în cod.

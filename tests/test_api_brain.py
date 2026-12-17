@@ -53,6 +53,13 @@ def test_quick_add_through_chat_and_screens(client):
     assert ov["out_minor"] == 4500 and ov["transactions"][0]["project"] == "print3d"
     t = client.get("/api/today").json()
     assert t["money"]["today_out"] == 4500 and t["food"]["target"] == 3200
+    assert "items" in t["day"] and isinstance(t["tomorrow"], list)
+    pr = client.get("/api/finance/project/print3d").json()
+    assert pr["project"]["month_out"] == 4500 and pr["transactions"][0]["note"] == "filament"
+    assert any(p["slug"] == "personal" and p["kind"] == "personal" for p in ov["projects"])
+    you = client.get("/api/you").json()
+    assert "habits" in you and len(you["weeks"]) == 8
+    assert client.get("/voce", follow_redirects=False).headers["location"] == "/?voce=1"
     hist = client.get("/api/chat/history").json()["messages"]
     assert [m["role"] for m in hist[-2:]] == ["user", "assistant"]
     s = client.get("/api/settings").json()
@@ -69,9 +76,9 @@ async def test_brain_uses_backend_with_context(fresh_env):
     r = await b.handle("cât am cheltuit luna asta?", channel="telegram")
     assert r.via == "claude" and "30 lei" in r.text
     assert fake.prompts[0].startswith("[context:") and "[canal: telegram]" in fake.prompts[0]
-    # a photo goes to the model, which logs the meal and closes the open meal commitment
-    await toolreg.call("commitments_add", {"title": "Mănâncă: prânz", "when": "10:00", "kind": "window", "until": "12:00"})
-    from app.modules.commitments import due_actions
+    # a photo goes to the model, which logs the meal and closes the open meal plan
+    await toolreg.call("plans_add", {"title": "Mănâncă: prânz", "when": "10:00", "until": "12:00"})
+    from app.modules.plans import due_actions
     due_actions()
     r = await b.handle("", channel="telegram", images=[(b"jpg", "image/jpeg")])
     assert "650–850" in r.text and "✓ Mănâncă: prânz" in r.text
@@ -87,8 +94,8 @@ async def test_offline_brain_still_quick_adds(fresh_env):
 
 async def test_button_flow(fresh_env):
     from app.core.buttons import handle
-    await toolreg.call("commitments_add", {"title": "Sală", "when": "10:00"})
-    from app.modules.commitments import due_actions
+    await toolreg.call("plans_add", {"title": "Sală", "when": "10:00"})
+    from app.modules.plans import due_actions
     due_actions()
     assert "La ce oră" in await handle("ask:1")
     b = Brain(backend=None)

@@ -1,6 +1,6 @@
 """Realtime voice facade. The provider is swappable (setting VOICE_REALTIME); today: Gemini Live.
 
-The realtime model only gets the *fast* tools (lights, music, money notes, commitments…) plus
+The realtime model only gets the *fast* tools (lights, music, money notes, plans…) plus
 `ask_brain`, which hands anything harder to the single Claude brain in the core and reads the
 answer back. Session ends after a few seconds of silence."""
 from __future__ import annotations
@@ -26,8 +26,15 @@ ASK_BRAIN = {
     "name": "ask_brain",
     "behavior": "NON_BLOCKING",  # the voice model keeps talking while Claude works
     "description": "Întreabă creierul principal (Claude) pentru orice e mai complicat: planificare, analiză de bani, "
-                   "jurnal, rutine noi, sfaturi, orice nu poți face cu celelalte unelte. Primești textul de citit.",
+                   "jurnal, obiceiuri, sfaturi, orice nu poți face cu celelalte unelte. Primești textul de citit.",
     "schema": {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]},
+}
+
+END = {
+    "name": "end_conversation",
+    "description": "Închide conversația vocală. Cheamă-l când Sergiu arată că a terminat („gata”, „mersi, atât”, "
+                   "„pa”, „asta e tot”), după un rămas-bun de două-trei cuvinte.",
+    "schema": {"type": "object", "properties": {}},
 }
 
 ToolRunner = Callable[[str, dict], Awaitable[dict]]
@@ -35,7 +42,7 @@ ToolRunner = Callable[[str, dict], Awaitable[dict]]
 
 def function_declarations(tools: list[dict]) -> list[dict]:
     out = []
-    for t in [*tools, ASK_BRAIN]:
+    for t in [*tools, ASK_BRAIN, END]:
         schema = t.get("schema") or {"type": "object", "properties": {}}
         decl = {"name": t["name"], "description": t["description"][:1000]}
         if schema.get("properties"):
@@ -53,7 +60,7 @@ def system_prompt(context: str = "") -> str:
 
 
 def voice_context() -> str:
-    """Everything cheap and useful for small talk: today, open commitments, profile, recent memory.
+    """Everything cheap and useful for small talk: today, open plans, profile, recent memory.
     Only callable inside the core (needs the database)."""
     from app.agent.brain import context_line
     from app.modules.memory import profile_snippet, recent_summaries
@@ -117,6 +124,7 @@ class GeminiLive:
         t0 = time.monotonic()
         last = time.monotonic()
         speaking = False
+        ending = False
         io.start_stream_out(24000)
         try:
             async with websockets.connect(f"{GEMINI_WS}?key={s.gemini_api_key}", max_size=None) as ws:
@@ -133,7 +141,8 @@ class GeminiLive:
                     while True:
                         await asyncio.sleep(0.5)
                         over = self.cost_micro() / 1e6 >= budget_usd
-                        if (not speaking and not self.waiting and time.monotonic() - last > self.idle_s) or over:
+                        idle = time.monotonic() - last
+                        if (not speaking and not self.waiting and (idle > self.idle_s or (ending and idle > 1.5))) or over:
                             await ws.close()
                             return
 
@@ -154,6 +163,10 @@ class GeminiLive:
                         if tc := msg.get("toolCall"):
                             res = []
                             for fc in tc.get("functionCalls", []):
+                                if fc["name"] == "end_conversation":
+                                    ending = True
+                                    res.append({"id": fc.get("id"), "name": fc["name"], "response": {"result": {"ok": True}}})
+                                    continue
                                 if fc["name"] == "ask_brain":
                                     tasks.append(asyncio.create_task(self._brain(ws, fc, run_tool)))
                                     continue

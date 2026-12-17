@@ -26,7 +26,7 @@ export function useLive(fn: (e: Evt) => void) {
 }
 
 /** Fetch JSON and refetch on any relevant live event. */
-export function useData<T>(url: string | null, refreshOn: string[] = ["tool", "commitment", "chat"]) {
+export function useData<T>(url: string | null, refreshOn: string[] = ["tool", "plan", "chat"]) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {

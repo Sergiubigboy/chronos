@@ -1,6 +1,6 @@
 # Kairo
 
-Asistent personal care rulează pe un Raspberry Pi. Îl folosești prin Telegram, prin voce în cameră și printr-un site care merge pe telefon. Are un singur creier (Claude), o singură memorie și un singur set de unelte: bani, jurnal, angajamente cu negociere, rutine, lumini, muzică, autobuze și vreme.
+Asistent personal care rulează pe un Raspberry Pi. Îl folosești prin Telegram, prin voce în cameră și printr-un site care merge pe telefon. Are un singur creier (Claude), o singură memorie și un singur set de unelte: bani, jurnal, planuri care se completează din ce spui, obiceiuri învățate singur, negociere, lumini, muzică, autobuze și vreme.
 
 - **Instalare pe Pi și chei:** [docs/HANDOFF.md](docs/HANDOFF.md)
 - **Cum e construit:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/DECISIONS.md](docs/DECISIONS.md) · [docs/DESIGN.md](docs/DESIGN.md)

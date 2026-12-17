@@ -39,7 +39,8 @@ CLAUDE_CODE_OAUTH_TOKEN=$token
 
 # Fara tokenul Claude, Kairo are doar vocea Gemini: nu gandeste, nu organizeaza, nu-si poate schimba codul.
 $envFile = Join-Path (Get-Location) ".env"
-if (-not (Select-String -Path $envFile -Pattern '^\s*CLAUDE_CODE_OAUTH_TOKEN\s*=\s*\S' -Quiet)) {
+# (fara ancora ^: un BOM la inceputul fisierului nu trebuie sa ascunda un token care exista deja)
+if (-not (Select-String -Path $envFile -Pattern '(CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY)\s*=\s*["'']?[A-Za-z0-9]' -Quiet)) {
   Write-Host ""
   Write-Host "Kairo nu are inca tokenul Claude (creierul). Fara el doar vocea raspunde, fara sa gandeasca." -ForegroundColor Yellow
   $ans = Read-Host "Il conectez acum? Se deschide browserul, te loghezi cu contul Claude, apoi lipesti tokenul aici (D/n)"

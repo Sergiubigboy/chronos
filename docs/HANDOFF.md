@@ -126,3 +126,10 @@ Fără tokenul Claude, vocea răspunde singură la conversație liberă, dar nu 
 3. Când pornești modul dev, rulează-l sub un utilizator Linux separat, care nu are drept de citire pe `data/` și `.env` (`chmod 700 data`, `chmod 600 .env` sunt deja puse de instalare).
 4. Schimbă PIN-urile și păstrează `.env` doar pe Pi. Repo-ul e public: nu pune niciodată adresa sau date personale în cod.
 5. Pentru o demonstrație fără date reale: `make demo`, cu PIN 0000.
+
+## Terminalul de pe birou (Pi 5 + panou ESP32-S3)
+
+- **Ecranul mare (HDMI):** pagina `/birou`, în Chromium kiosk. `bash deploy/install_pi.sh --desk` (sau doar `bash deploy/kiosk.sh`) pune `KIOSK_TOKEN` în `.env` și pornirea automată.
+- **Panoul:** firmware în `firmware/desk/` (PlatformIO), cablarea și flashuirea în `firmware/desk/README.md`. Pe Pi, serviciul `kairo-desk` (`python -m app.desk`) îl leagă de Kairo. Fără panou: `python -m app.desk --sim`.
+- **Ce face fiecare control:** `app/modules/desk.py`. Butonul 1 = Vorbește (lung = oprește), 2 = Făcut (lung = lista Azi), 3 = Amână 30 min (lung = meniul principal), encoderul = meniul, butonul metalic = mod focus (Kairo tace, mesajele merg pe Telegram), slider-ul = volumul Pi-ului.
+- **Prezența:** senzorul LD2410C de pe birou are prioritate față de Home Assistant cât timp raportează (5 min).

@@ -424,6 +424,41 @@ def _ok_cookie_ws(socket: WebSocket) -> bool:
         return False
 
 
+# ── desk terminal (ESP32 panel via app.desk, kiosk page) ──────────────
+
+@app.post("/api/desk/input")
+async def desk_input(body: dict):
+    from app.modules import desk
+    return await desk.handle(body)
+
+
+@app.post("/api/desk/voice")
+async def desk_voice(body: dict):
+    from app.modules import desk
+    desk.voice_state(str(body.get("state", "idle")), float(body.get("level", 0) or 0))
+    return {"ok": True}
+
+
+@app.get("/api/desk/state")
+async def desk_state():
+    from app.modules import desk
+    st = desk.status()
+    desk.show()
+    return st
+
+
+@app.get("/api/auth/kiosk")
+async def kiosk_login(t: str = ""):
+    """The desk's big screen logs in once with KIOSK_TOKEN (set by deploy/kiosk.sh), then stays on /birou."""
+    s = get_settings()
+    if not s.kiosk_token or t != s.kiosk_token:
+        await asyncio.sleep(0.8)
+        raise HTTPException(401, "Token greșit.")
+    r = RedirectResponse("/birou")
+    r.set_cookie("kairo_session", signer().dumps("ok"), max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax")
+    return r
+
+
 # ── voice in the browser ─────────────────────────────────────────────
 
 @app.get("/api/voice/models")

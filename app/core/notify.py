@@ -35,6 +35,9 @@ def send(text: str, buttons: list[list[dict]] | None = None, channel: str = "sch
 
 
 def speak(text: str) -> None:
+    from app.modules import desk
+    if desk.focus_on():   # focus mode on the desk: Kairo stays quiet (the text is already in the chat)
+        return
     bus.publish("speak", {"text": text})
 
 

@@ -43,6 +43,20 @@ class Core:
             log.exception("voice context")
             return ""
 
+    async def voice_state(self, state: str, level: float = 0.0) -> None:
+        """For the desk: the round screen and the LEDs follow what the voice is doing."""
+        try:
+            await self.c.post("/api/desk/voice", json={"state": state, "level": round(level, 2)})
+        except Exception:  # noqa: BLE001 – the desk is optional
+            pass
+
+    async def focus(self) -> bool:
+        try:
+            r = await self.c.get("/api/desk/state")
+            return bool(r.json().get("focus"))
+        except Exception:  # noqa: BLE001
+            return False
+
     async def usage(self) -> dict:
         return await self.tool("system_usage")
 

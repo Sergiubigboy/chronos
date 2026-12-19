@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     secret_key: str = "change-me"
     core_token: str = "dev-core-token"  # shared by telegram / voice processes
     core_url: str = "http://127.0.0.1:8420"
+    kiosk_token: str = ""          # the desk's HDMI screen logs in with it (deploy/kiosk.sh)
+    desk_serial: str = "auto"      # ESP32 panel port, or auto
 
     # brain
     claude_code_oauth_token: str = ""

@@ -50,7 +50,7 @@ for s in kairo-core kairo-telegram kairo-voice kairo-desk; do
   sed "s|__DIR__|$DIR|g; s|__USER__|$USER_NAME|g; s|__UID__|$(id -u "$USER_NAME")|g" "deploy/$s.service" | sudo tee "/etc/systemd/system/$s.service" >/dev/null
 done
 # Kairo may restart itself; the desk's Sistem menu may also reboot or power off the Pi (with a second-press confirm)
-printf '%s\n' "$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl restart kairo-core, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff" \
+printf '%s\n' "$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl restart kairo-core, /usr/bin/systemctl restart kairo-desk, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff" \
   | sudo tee /etc/sudoers.d/kairo >/dev/null
 sudo chmod 440 /etc/sudoers.d/kairo
 sudo systemctl daemon-reload

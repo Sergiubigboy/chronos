@@ -242,7 +242,7 @@ static void pollPresence() {
   uint32_t now = millis();
   if (seen) {
     hereLastSeen = now;
-    if (uartOk) hereCm = radar.detectionDistance();
+    if (uartOk) hereCm = radar.movingTargetDetected() ? radar.movingTargetDistance() : radar.stationaryTargetDistance();
   }
   bool nowHere = now - hereLastSeen < 8000;  // the sensor already holds presence; this smooths gaps
   if (nowHere != hereRaw) {

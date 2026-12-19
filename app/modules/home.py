@@ -212,6 +212,10 @@ async def weather_now() -> dict:
 
 
 async def presence() -> bool | None:
+    from app.modules import desk
+    p = desk.present()   # the desk's own sensor, when it reported recently
+    if p is not None:
+        return p
     st = await get_ha().state(get_settings().ha_presence_entity)
     return None if not st else st.get("state") == "on"
 

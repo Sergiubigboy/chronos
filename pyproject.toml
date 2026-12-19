@@ -18,6 +18,7 @@ dependencies = [
 
 [project.optional-dependencies]
 voice = ["openwakeword>=0.6", "sounddevice>=0.5", "numpy>=1.26", "websockets>=12"]
+desk = ["pyserial>=3.5"]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6"]
 
 [tool.pytest.ini_options]

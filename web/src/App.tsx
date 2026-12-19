@@ -11,6 +11,7 @@ import { Journal } from "./pages/Journal";
 import { You } from "./pages/You";
 import { Settings } from "./pages/Settings";
 import { House } from "./pages/House";
+import { Desk } from "./pages/Desk";
 
 export function App() {
   const [auth, setAuth] = useState<null | boolean>(null);
@@ -39,6 +40,7 @@ export function App() {
 
   if (auth === null) return null;
   if (!auth) return <Login name={name} onOk={() => setAuth(true)} />;
+  if (location.pathname === "/birou") return <Desk />;   // the desk's big screen (kiosk)
 
   const { page, sub } = route;
   const body = page === "azi" ? <Today />

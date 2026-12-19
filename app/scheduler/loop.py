@@ -10,6 +10,7 @@ from app.core.db import get_db
 from app.core.events import bus
 from app.core.notify import nudge_text, plan_buttons, send, speak
 from app.modules import actions as house
+from app.modules import desk
 from app.modules import plans as pl
 from app.scheduler import rituals
 
@@ -31,12 +32,16 @@ async def perform(action: dict) -> None:
     elif kind in ("telegram", "telegram_soft", "insist"):
         key = kind if p["time"] else ("flex" if kind != "insist" else "insist")
         send(nudge_text(key, tone, **fmt), buttons=plan_buttons(p["id"], left), kind="plan")
-        if kind == "insist":
+        if kind == "insist" and not desk.focus_on():
             speak(nudge_text("voice", tone, **fmt))
     elif kind == "voice":
-        speak(nudge_text("voice", tone, **fmt))
+        if desk.focus_on():   # focus: no voice, the reminder goes to Telegram instead
+            send(nudge_text("telegram", tone, **fmt), buttons=plan_buttons(p["id"], left), kind="plan")
+        else:
+            speak(nudge_text("voice", tone, **fmt))
     elif kind == "led":
         from app.integrations import wled
+        desk.alert()
         asyncio.create_task(_safe(wled.pulse("portocaliu", times=4)))
     elif kind == "missed":
         send(nudge_text("missed", tone, **fmt), kind="missed")

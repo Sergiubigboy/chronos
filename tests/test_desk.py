@@ -35,16 +35,20 @@ def last(msgs, t):
 
 async def test_menu_navigation_from_the_panel(client):
     from app.modules import desk
-    desk.menu.stack, desk.menu.sel = ["root"], 0
+    desk.menu.home()
     q = bus.subscribe()
     await client.post("/api/desk/input", json={"t": "hello", "fw": "t"})
     m = last(drain(q), "menu")
     assert m["title"] == "Kairo" and m["items"][:2] == ["Azi", "Lumini"] and not m["back"]
+    assert m["keys"][0] == "Vorbește" and m["card"]["t"] == "Liber"
     await client.post("/api/desk/input", json={"t": "enc", "d": 1})
     await client.post("/api/desk/input", json={"t": "enc_btn", "ev": "short"})
     m = last(drain(q), "menu")
-    assert m["title"] == "Lumini" and m["back"] and "Stinge" in m["items"]
-    r = await client.post("/api/desk/input", json={"t": "tap", "i": len(m["items"]) - 1})
+    assert m["title"] == "Lumini" and m["back"] and m["keys"] == ["Vorbește", "Stinge", "Aprinde"]
+    assert m["slider"] == "lights"
+    r = await client.post("/api/desk/input", json={"t": "btn", "id": 2, "ev": "short"})     # soft key "Stinge"
+    assert "stins" in r.json()["message"].lower()
+    r = await client.post("/api/desk/input", json={"t": "tap", "key": 1})                   # same key, touched
     assert "stins" in r.json()["message"].lower()
     await client.post("/api/desk/input", json={"t": "enc_btn", "ev": "long"})
     m = last(drain(q), "menu")
@@ -53,18 +57,64 @@ async def test_menu_navigation_from_the_panel(client):
 
 
 async def test_done_and_postpone_buttons_act_on_what_comes_next(client):
+    from app.modules import desk
+    desk.menu.home()
     await call("plans_add", {"title": "Sună contabilul", "when": "11:05"})
     q = bus.subscribe()
+    await client.post("/api/desk/input", json={"t": "refresh"})
+    m = last(drain(q), "menu")
+    assert m["keys"] == ["Vorbește", "Făcut", "Amână"] and m["card"]["t"] == "Sună contabilul"
     r = (await client.post("/api/desk/input", json={"t": "btn", "id": 3, "ev": "short"})).json()
     assert "contabil" in r["message"].lower()
     nxt = last(drain(q), "next")
     assert nxt["title"] == "Sună contabilul"
     r = (await client.post("/api/desk/input", json={"t": "btn", "id": 2, "ev": "short"})).json()
     assert "contabil" in r["message"].lower()
-    assert last(drain(q), "next")["title"] == ""
+    msgs = drain(q)
+    assert last(msgs, "next")["title"] == "" and last(msgs, "menu")["keys"] == ["Vorbește", "", ""]
     r = (await client.post("/api/desk/input", json={"t": "btn", "id": 2, "ev": "short"})).json()
-    assert r["message"] == "Nimic de bifat acum."
+    assert r["message"] is None                     # nothing left: the key is blank and does nothing
     bus.unsubscribe(q)
+
+
+async def test_system_menu_needs_a_second_press(client, monkeypatch):
+    from app.modules import desk
+    ran = []
+
+    async def fake_exec(*cmd, **kw):
+        ran.append(cmd)
+
+        class P:
+            returncode = 0
+
+            async def communicate(self):
+                return b"", b""
+        return P()
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    desk.menu.home()
+    desk.menu.stack.append("Sistem")
+    r = (await client.post("/api/desk/input", json={"t": "btn", "id": 3, "ev": "short"})).json()
+    assert "încă o dată" in r["message"]
+    r = (await client.post("/api/desk/input", json={"t": "btn", "id": 3, "ev": "short"})).json()
+    assert "Opresc" in r["message"]
+    await asyncio.sleep(1.7)
+    assert ran == [("sudo", "-n", "systemctl", "poweroff")]
+    await client.post("/api/desk/input", json={"t": "btn", "id": 3, "ev": "long"})
+    assert desk.menu.screen == "home"
+
+
+async def test_slider_follows_the_screen(client, monkeypatch):
+    from app.modules import desk
+    desk.menu.home()
+    r = (await client.post("/api/desk/input", json={"t": "slider", "v": 0.3})).json()
+    assert r["volume"] == 0.3                       # home: Kairo's own volume, set by the bridge
+    desk.menu.stack.append("Lumini")
+    r = (await client.post("/api/desk/input", json={"t": "slider", "v": 0.6})).json()
+    assert "volume" not in r
+    await asyncio.sleep(desk.SLIDE_S + 0.2)
+    from app.modules import home
+    assert (await home.lights_options())["message"]     # lights were reachable; applied without error
+    desk.menu.home()
 
 
 async def test_talk_button_goes_to_the_voice_process(client):
@@ -85,12 +135,13 @@ async def test_focus_keeps_kairo_quiet(client):
     q = bus.subscribe()
     await client.post("/api/desk/input", json={"t": "focus", "on": True})
     msgs = drain(q)
-    assert last(msgs, "ring")["mode"] == "on" and last(msgs, "led")["mode"] == "focus"
+    assert last(msgs, "sleep")["on"] is True and last(msgs, "ring")["mode"] == "off"
+    assert last(msgs, "led")["mode"] == "sleep" and last(msgs, "voice")["state"] == "sleep"
     speak("Hai la sală")
     assert not any(e["type"] == "speak" for e in [q.get_nowait() for _ in range(q.qsize())])
     assert (await call("desk_status"))["focus"] is True
     await client.post("/api/desk/voice", json={"state": "idle"})
-    assert last(drain(q), "voice")["state"] == "muted"
+    assert last(drain(q), "voice")["state"] == "sleep"
     await client.post("/api/desk/input", json={"t": "focus", "on": False})
     speak("Hai la sală")
     assert any(e["type"] == "speak" for e in [q.get_nowait() for _ in range(q.qsize())])
@@ -148,8 +199,13 @@ async def test_bridge_routes_both_ways(client, monkeypatch):
     await b.from_core({"type": "desk", "data": {"t": "toast", "text": "x"}})
     await b.from_core({"type": "chat", "data": {}})
     assert sent == [{"t": "toast", "text": "x"}]
+    from app.modules import desk
+    desk.menu.home()
     await b.from_panel({"t": "slider", "v": 0.5})
     assert vol == [0.5]
+    down = bridge.Bridge(httpx.AsyncClient(base_url="http://127.0.0.1:9"), sent.append)
+    await down.from_panel({"t": "slider", "v": 0.2})       # core down: the slider still works
+    assert vol == [0.5, 0.2]
     await b.from_panel({"t": "hello", "fw": "t"})
     assert sent[-1]["t"] == "clock" and ":" in sent[-1]["hm"]
     assert bridge.clock_msg()["date"] == "joi, 17 dec"

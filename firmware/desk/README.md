@@ -1,7 +1,7 @@
 # Panoul de pe birou (ESP32-S3)
 
 Panoul are ecranul rotund (starea vocii), ecranul de 2,4" cu touch (meniul), 3 butoane, encoderul,
-butonul de focus cu inel LED, slider-ul, LED-urile RGBW și senzorul de prezență. E legat la Pi printr-un
+butonul de somn (cel metalic) cu inel LED, slider-ul, LED-urile RGBW și senzorul de prezență. E legat la Pi printr-un
 singur cablu USB. Panoul doar desenează și raportează. Ce face fiecare buton hotărăște Kairo, în
 `app/modules/desk.py`, deci o schimbi fără să reflashuiești.
 
@@ -14,7 +14,7 @@ singur cablu USB. Panoul doar desenează și raportează. Ce face fiecare buton 
 | Ecran meniu | 2,4" ILI9341, 240×320, SPI, touch XPT2046 |
 | Butoane | 3 × Holy Panda (switch de tastatură) |
 | Encoder | EC11, cu buton |
-| Buton de focus | metalic 22 mm, cu reținere, inel LED alb 3–6 V |
+| Buton de somn | metalic 22 mm, cu reținere, inel LED alb 3–6 V |
 | Slider | modul B10K |
 | Prezență | HLK-LD2410C |
 | LED-uri | SK6812 RGBW, 5 V |
@@ -41,15 +41,15 @@ Toți pinii sunt în `src/config.h`. Dacă legi altfel, schimbi doar acolo.
 
 | Ce | ESP32-S3 |
 | --- | --- |
-| Buton 1 (Vorbește) | GPIO 4 |
-| Buton 2 (Făcut) | GPIO 5 |
-| Buton 3 (Amână) | GPIO 6 |
+| Buton 1 (stânga, de obicei Vorbește) | GPIO 4 |
+| Buton 2 (mijloc) | GPIO 5 |
+| Buton 3 (dreapta) | GPIO 6 |
 | Encoder A / B (C la GND) | GPIO 7 / GPIO 17 |
 | Butonul encoderului | GPIO 18 |
-| Butonul de focus: C la GND, NO la pin | GPIO 21 |
+| Butonul de somn: C la GND, NO la pin | GPIO 21 |
 | Slider: VCC la **3V3**, GND, OTA la pin | GPIO 1 |
 
-**Inelul LED al butonului de focus.** Cel mai simplu: LED+ la GPIO 41, LED− la GND (luminează puțin mai slab).
+**Inelul LED al butonului de somn.** Cel mai simplu: LED+ la GPIO 41, LED− la GND (luminează puțin mai slab).
 Pentru luminozitate maximă: LED+ la 5V, LED− la colectorul unui NPN, emitorul la GND, baza prin 1 kΩ la GPIO 41.
 
 **LED-urile.** Până la ~10 LED-uri merg din pinul 5V al plăcii (luminozitatea e limitată în firmware). Peste atât, o sursă de 5 V separată merge direct la bandă. GND-ul sursei se leagă cu GND-ul ESP-ului.
@@ -67,16 +67,25 @@ tare se aprind (maxim) setezi în `LED_COUNT` și `LED_MAX_BRIGHT`.
 4. Mută cablul în Pi. Pe Pi, `kairo-desk` găsește singur placa.
 
 **Calibrarea touch-ului.** Ține butonul 3 apăsat când pornește placa, apoi atinge colțurile arătate.
-Calibrarea rămâne salvată.
+Calibrarea rămâne salvată. Ecranul de meniu stă pe orizontală (`MENU_ROTATION 1` în `src/config.h`); dacă
+imaginea iese cu capul în jos, pune 3. După ce schimbi rotația, calibrează touch-ul din nou.
+
+**Cum arată.** Ecranul rotund nu scrie nimic: ora cu un inel care se umple până la următorul plan, o formă verde
+când te ascultă, o cometă albă când se gândește, un glob alb care respiră când vorbește, inel portocaliu când
+te cheamă. Ecranul de meniu e negru cu alb: jos sunt etichetele celor 3 butoane, care se schimbă după ecran.
+Butonul metalic apăsat = somn: totul se stinge, Kairo tace; o apăsare pe orice buton aprinde ecranele 10 s.
+
+**Fonturile** sunt Inter (licență SIL OFL), transformate în `src/fonts_vlw.h` de `tools/make_fonts.py`.
 
 **Probă fără Pi.** `pio device monitor` arată ce trimite panoul. Lipește
-`{"t":"menu","title":"Test","items":["Unu","Doi"],"sel":0}` și apasă Enter.
+`{"t":"menu","title":"Test","items":["Unu","Doi"],"sel":0,"keys":["A","B","C"]}` și apasă Enter.
 
 ## Protocolul (o linie JSON pe mesaj, 115200)
 
 Panou → Pi: `hello` (fw, focus, here), `btn` (id 1–3, ev short/long), `enc` (d), `enc_btn` (ev),
-`tap` (i sau back), `focus` (on), `slider` (v 0–1), `presence` (here, cm).
+`tap` (i, key 0–2 sau back), `focus` (on = somn), `slider` (v 0–1), `presence` (here, cm).
 
-Pi → panou: `hi`, `clock` (hm, date), `menu` (title, items, sel, hint, back), `next` (time, title),
-`toast` (text), `voice` (state, level), `led` (mode: idle, listening, thinking, speaking, alert, focus, off),
+Pi → panou: `hi`, `clock` (hm, date), `menu` (title, items, sel, keys[3], card {k,t,s} sau null, back, slider),
+`next` (time, title, min), `timer` (left, total în secunde), `sleep` (on), `toast` (text),
+`voice` (state: idle, listening, thinking, speaking, sleep; level), `led` (mode: idle, listening, thinking, speaking, alert, sleep, off),
 `ring` (on, off, breathe), `screen` (on), `bright` (leds).

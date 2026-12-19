@@ -1,6 +1,7 @@
 """The desk bridge: one JSON line per message both ways between the ESP32 panel and the core.
 
-panel → core : POST /api/desk/input (buttons, encoder, taps, focus, presence); the slider sets the Pi's volume here
+panel → core : POST /api/desk/input (buttons, encoder, taps, sleep, presence, slider); when the answer carries
+               "volume" the slider is on Kairo's own volume and this process sets it on the Pi
 core  → panel: every `desk` bus event, plus the clock every 10 s
 
 Run on the Pi:  python -m app.desk          (systemd: deploy/kairo-desk.service)
@@ -69,17 +70,21 @@ class Bridge:
 
     async def from_panel(self, msg: dict) -> None:
         t = msg.get("t")
-        if t == "slider":
-            await asyncio.to_thread(set_volume, float(msg.get("v", 0)))
         if t == "hello":
             log.info("panel %s online", msg.get("fw"))
             self.write(clock_msg())
         try:
             r = await self.core.post("/api/desk/input", json=msg)
             r.raise_for_status()
+            vol = (r.json() or {}).get("volume")
+            if vol is not None:     # the slider is on Kairo's own volume on this screen
+                await asyncio.to_thread(set_volume, float(vol))
         except Exception as e:  # noqa: BLE001
             log.warning("core: %s", e)
-            self.write({"t": "toast", "text": "Kairo nu răspunde."})
+            if t == "slider":       # Kairo is down: the slider still sets the Pi's volume
+                await asyncio.to_thread(set_volume, float(msg.get("v", 0)))
+            else:
+                self.write({"t": "toast", "text": "Kairo nu răspunde."})
 
     async def from_core(self, evt: dict) -> None:
         typ = evt.get("type")
@@ -102,8 +107,12 @@ class Bridge:
         self._refresh = asyncio.create_task(later())
 
     async def clock_loop(self) -> None:
+        n = 0
         while True:
             self.write(clock_msg())
+            if n % 6 == 5:          # once a minute: "next" carries minutes-until for the round screen
+                self.refresh_soon()
+            n += 1
             await asyncio.sleep(10)
 
 

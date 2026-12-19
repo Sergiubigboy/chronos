@@ -6,7 +6,7 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
 
-token() { grep -E '^KIOSK_TOKEN=.+' .env | cut -d= -f2-; }
+token() { grep -E '^KIOSK_TOKEN=[^#[:space:]]' .env | cut -d= -f2- | sed 's/[[:space:]]*#.*//; s/[[:space:]]*$//'; }
 
 if [ "${1:-}" = "run" ]; then
   for _ in $(seq 1 90); do curl -fs http://127.0.0.1:8420/api/health >/dev/null && break; sleep 2; done

@@ -53,10 +53,13 @@ Ai nevoie de un Pi 4 sau 5 cu Raspberry Pi OS Bookworm 64-bit, legat la rețea.
    - Pornești botul: `sudo systemctl enable --now kairo-telegram`, apoi îi scrii `/start`.
    - Poți lipi `.env`-ul vechi direct: Kairo înțelege și `TELEGRAM_CHAT_ID`, `WLED_IP_MAIN`/`WLED_IP_FLOOR` și URL-ul lung de la Home Assistant.
 5. **Mută datele vechi.** Formatul a fost verificat pe mostra ta din 17 decembrie: conturile, tranzacțiile, stocul, vânzările, datoriile, jurnalul (105 înregistrări), greutatea, măsurătorile și configurația de autobuze trec, iar soldurile se potrivesc. Profilul, obiectivele, reminderele, mentenanța și proiectele de electronică intră în memoria lui Kairo. Automatizările vechi apar în raport, ca să le refaci vorbind. Copiezi `chronos_data.zip` pe Pi (de exemplu cu `scp`), **în afara repo-ului**:
+   Oprește întâi `kairo-core` (la prima pornire își creează baza de date și migrarea s-ar ciocni cu el):
    ```bash
+   sudo systemctl stop kairo-core
    .venv/bin/python -m migrations.chronos_data ~/chronos_data.zip
    # sau direct pe folderul vechi, fără zip (îl citește, nu-l modifică):
    .venv/bin/python -m migrations.chronos_data ~/paznic_project/chronos_data
+   sudo systemctl start kairo-core
    ```
    Migrarea face întâi backup, nu modifică niciodată zip-ul și poate fi rulată de mai multe ori fără dubluri. La final scrie raportul în `data/migration_report.md`, cu totalurile pe fiecare cont înainte și după. **Compară totalurile cu aplicația veche.** Config-ul de autobuze (`transport/bus_config.json`) e copiat în `data/config/`.
 6. **Site pe telefon de oriunde.** Instalează [Tailscale](https://tailscale.com) pe Pi și pe telefon. Deschizi `http://<nume-pi>:8420`, intri cu PIN-ul, apoi „Add to Home Screen”. Nu deschide portul 8420 în router.

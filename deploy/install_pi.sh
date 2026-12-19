@@ -54,7 +54,7 @@ echo "$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl restart kairo-core" | s
 sudo chmod 440 /etc/sudoers.d/kairo
 sudo systemctl daemon-reload
 sudo systemctl enable --now kairo-core
-grep -q '^TELEGRAM_BOT_TOKEN=..' .env && sudo systemctl enable --now kairo-telegram || echo "   (Telegram pornește după ce pui TELEGRAM_BOT_TOKEN în .env: sudo systemctl enable --now kairo-telegram)"
+grep -qE '^TELEGRAM_BOT_TOKEN=[^#[:space:]]' .env && sudo systemctl enable --now kairo-telegram || echo "   (Telegram pornește după ce pui TELEGRAM_BOT_TOKEN în .env: sudo systemctl enable --now kairo-telegram)"
 [ "$VOICE" = 1 ] && grep -q '^VOICE_ENABLED=true' .env && sudo systemctl enable --now kairo-voice || true
 
 echo

@@ -35,7 +35,7 @@ Toți pinii sunt în `src/config.h`. Dacă legi altfel, schimbi doar acolo.
 | RESET | GPIO 14 | RES | RESET | – |
 | CS | – | GPIO 10 | GPIO 9 | T_CS → GPIO 47 |
 | Lumină | – | BLK → GPIO 15 | LED → GPIO 16 | T_IRQ nelegat |
-| Alimentare | – | VCC 3V3 | VCC 3V3 | – |
+| Alimentare | – | VCC 3V3 | VCC 5V (are regulator propriu) | – |
 
 **Intrări** (fiecare între pin și GND, fără rezistoare)
 
@@ -49,10 +49,10 @@ Toți pinii sunt în `src/config.h`. Dacă legi altfel, schimbi doar acolo.
 | Butonul de focus: C la GND, NO la pin | GPIO 21 |
 | Slider: VCC la **3V3**, GND, OTA la pin | GPIO 1 |
 
-**Inelul LED al butonului de focus.** Ia 5 V printr-un tranzistor: LED+ la 5V, LED− la colectorul NPN,
-emitorul la GND, baza prin 1 kΩ la GPIO 41.
+**Inelul LED al butonului de focus.** Cel mai simplu: LED+ la GPIO 41, LED− la GND (luminează puțin mai slab).
+Pentru luminozitate maximă: LED+ la 5V, LED− la colectorul unui NPN, emitorul la GND, baza prin 1 kΩ la GPIO 41.
 
-**LED-urile.** Sursa de 5 V separată merge direct la bandă. GND-ul sursei se leagă cu GND-ul ESP-ului.
+**LED-urile.** Până la ~10 LED-uri merg din pinul 5V al plăcii (luminozitatea e limitată în firmware). Peste atât, o sursă de 5 V separată merge direct la bandă. GND-ul sursei se leagă cu GND-ul ESP-ului.
 Pune condensatorul de 1000 µF peste 5V/GND la intrarea benzii. Semnalul pleacă din GPIO 2, trece prin
 74AHCT125 (alimentat la 5 V, pinul OE la GND) și apoi prin 330 Ω ajunge la DIN. Câte LED-uri ai și cât de
 tare se aprind (maxim) setezi în `LED_COUNT` și `LED_MAX_BRIGHT`.

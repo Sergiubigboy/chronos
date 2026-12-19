@@ -78,8 +78,10 @@ class _Safe(dict):
         return "{" + key + "}"
 
 
-def commitment_buttons(cid: int, tokens_left: int) -> list[list[dict]]:
-    row = [{"text": "Fac acum ✓", "data": f"done:{cid}"}]
+def plan_buttons(pid: int, tokens_left: int, gentle: bool = False) -> list[list[dict]]:
+    if gentle:
+        return [[{"text": "Da ✓", "data": f"done:{pid}"}, {"text": "Nu azi", "data": f"skip:{pid}"}]]
+    row = [{"text": "Făcut ✓", "data": f"done:{pid}"}]
     if tokens_left > 0:
-        row.append({"text": "Peste 30 min", "data": f"post:{cid}:+30m"})
-    return [row, [{"text": "Altă oră", "data": f"ask:{cid}"}, {"text": "Nu azi", "data": f"skip:{cid}"}]]
+        row.append({"text": "Peste 30 min", "data": f"post:{pid}:+30m"})
+    return [row, [{"text": "Altă oră", "data": f"ask:{pid}"}, {"text": "Nu azi", "data": f"skip:{pid}"}]]

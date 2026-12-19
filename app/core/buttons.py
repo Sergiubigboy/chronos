@@ -10,18 +10,24 @@ async def handle(data: str, channel: str = "telegram") -> str:
     ctx = ToolContext(channel=channel)
     kind, _, rest = data.partition(":")
     if kind == "done":
-        return (await call("commitments_done", {"id": int(rest)}, ctx))["message"]
+        return (await call("plans_done", {"id": int(rest)}, ctx))["message"]
     if kind == "post":
         cid, _, when = rest.partition(":")
-        return (await call("commitments_postpone", {"id": int(cid), "until": when or "+30m"}, ctx))["message"]
+        return (await call("plans_postpone", {"id": int(cid), "until": when or "+30m"}, ctx))["message"]
     if kind == "ask":
         get_db().kv_set("awaiting_time", {"id": int(rest), "since": clock.iso(clock.now())})
         return "La ce oră? (de ex. 18:30 sau „peste 45 min”)"
     if kind == "skip":
-        r = await call("commitments_cancel", {"id": int(rest), "reason": "nu azi"}, ctx)
+        r = await call("plans_cancel", {"id": int(rest), "reason": "nu azi"}, ctx)
         return r["message"]
+    if kind in ("hstrict", "hok"):
+        return (await call("habits_update", {"id": int(rest), "strict": kind == "hstrict"}, ctx))["message"]
+    if kind == "hno":
+        return (await call("habits_forget", {"id": int(rest)}, ctx))["message"]
     if kind == "dev_ok":
         return (await call("dev_approve", {"job": rest}, ctx))["message"]
+    if kind == "dev_undo":
+        return (await call("dev_undo", {"job": rest}, ctx))["message"]
     if kind == "dev_no":
         return (await call("dev_reject", {"job": rest}, ctx))["message"]
     if kind == "undo":
@@ -41,5 +47,5 @@ async def maybe_awaited_time(text: str, channel: str) -> str | None:
     from datetime import datetime, timedelta
     if clock.now() - datetime.fromisoformat(w["since"]) > timedelta(minutes=30):
         return None
-    r = await call("commitments_postpone", {"id": w["id"], "until": text}, ToolContext(channel=channel))
+    r = await call("plans_postpone", {"id": w["id"], "until": text}, ToolContext(channel=channel))
     return r["message"]

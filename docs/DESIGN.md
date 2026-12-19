@@ -2,19 +2,19 @@
 
 ## Brief
 1. **Who / one action.** One person (Sergiu), mostly on the iPhone, sometimes at the laptop at night. The one action:
-   log something in under 2 seconds (an expense, a journal line, a commitment), then glance at "what now".
+   log something in under 2 seconds (an expense, a journal line, a plan), then glance at "what now".
 2. **Feel.** Calm, precise, tactile.
 3. **References** (taken from, not copied):
    *Teenage Engineering* (OP-1 / TX-6): numbered sections, tiny mono labels, one orange signal colour, hardware-like toggles.
    *Braun / Dieter Rams*: warm greys, generous restraint, nothing decorative.
    *Things 3*: the joy of checking something off; quiet lists. *Linear*: density without clutter, keyboard first on desktop.
-4. **Content.** Real data only (his accounts, entries, commitments); empty states say what to do next in one line.
+4. **Content.** Real data only (his accounts, entries, plans); empty states say what to do next in one line.
 5. **Constraints.** React + Vite + TS PWA served by FastAPI on a Raspberry Pi; installable on iPhone; works offline for
    reading; fonts self-hosted (no CDN); Romanian copy with correct ș ț (comma-below).
 
 ## Direction: "desk instrument"
 The app is the screen of the Chronos object on the desk. Matte warm-charcoal surface, hairline rules instead of cards,
-numbers as the heroes, one orange signal that means **now / act**.
+numbers as the heroes, one green signal that means **now / act**.
 
 ### Colour (OKLCH, tinted neutrals – never pure black/white)
 | role | dark (default) | light |
@@ -25,12 +25,12 @@ numbers as the heroes, one orange signal that means **now / act**.
 | `--text` | `oklch(0.94 0.008 85)` | `oklch(0.21 0.01 75)` |
 | `--muted` | `oklch(0.70 0.01 80)` | `oklch(0.47 0.012 75)` |
 | `--faint` | `oklch(0.52 0.01 80)` | `oklch(0.62 0.01 75)` |
-| `--signal` accent (now, primary action) | `oklch(0.72 0.19 48)` | `oklch(0.62 0.2 42)` |
+| `--signal` accent (now, primary action) | `oklch(0.74 0.18 150)` | `oklch(0.56 0.14 150)` |
 | `--good` (only for "done" ticks and positive deltas) | `oklch(0.80 0.10 150)` | `oklch(0.52 0.12 150)` |
 | `--bad` (only for "missed" and over-budget) | `oklch(0.70 0.15 25)` | `oklch(0.55 0.17 25)` |
 
-The signal colour is used for exactly: the current-time marker, the active commitment, the primary button, the focused
-tab. Nothing else is orange.
+The signal colour is used for exactly: the current-time marker, the active plan, the primary button, the focused
+tab. Nothing else uses the signal green (`--good` is the softer, desaturated green for ticks only).
 
 ### Type
 * **IBM Plex Sans** (400/500/600) – UI and reading. Industrial, has Romanian diacritics, not the default AI face.
@@ -56,13 +56,13 @@ tab. Nothing else is orange.
   explicit small actions instead).
 * **Toggle**: hardware-style pill 44×26, knob with an inner ring; on = signal.
 * **Stepper**: `−  2  +` mono, for tokens/limits.
-* **Bottom bar (mobile)**: 5 items – Azi · Bani · ＋ · Jurnal · Chat; "Mai mult" lives in the Azi header. The centre ＋
-  is the global quick-add (Cheltuială · Jurnal · Angajament).
-* **Sidebar (≥1024px)**: numbered list `01 Azi … 08 Setări`, `⌘K` opens quick add.
+* **Bottom bar (mobile)**: 5 items – Azi · Bani · 🎙 · Jurnal · Tu. The centre mic opens the
+  conversation (tap = voice, hold = text); it hangs up by itself after a few seconds of silence or on „gata”.
+* **Sidebar (≥1024px)**: numbered list Azi · Bani · Jurnal · Tu, Space = talk, `⌘K` = write.
 
 ### Signature element
 **The day rail**: a horizontal 24-hour ruler under the clock on *Azi* (ticks every hour, labels every 6), with the
-orange now-marker and small marks for commitments and routines. It is the same ruler, larger, on *Rutine* (the timeline).
+green now-marker and small marks for the day's plans.
 
 ### Avoid (checked in critique)
 Purple gradients, glass, emoji as icons, generic card grids, big shadows, marketing copy, decorative 3D.

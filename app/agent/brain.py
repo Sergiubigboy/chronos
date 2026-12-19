@@ -56,6 +56,10 @@ def usage_get(kind: str, day: str | None = None) -> int:
 
 # ── Claude backend ───────────────────────────────────────────────────
 
+# Claude Code's own tools the brain may use besides Kairo's: the web. Code changes go through dev_request
+# (worktree + tests + automatic rollback), never by editing the running checkout directly.
+BUILTIN_TOOLS = ("WebSearch", "WebFetch")
+
 class ClaudeBackend:
     def __init__(self) -> None:
         self.client = None
@@ -95,8 +99,8 @@ class ClaudeBackend:
             .replace("Tonul acum: {tone}.", "Tonul și ora curentă vin în fiecare mesaj, în [context].")
             .replace("Acum: {now}. ", ""),
             mcp_servers={"kairo": self._server()},
-            allowed_tools=[f"mcp__kairo__{n}" for n in toolreg.REGISTRY],
-            tools=[],
+            allowed_tools=[f"mcp__kairo__{n}" for n in toolreg.REGISTRY] + list(BUILTIN_TOOLS),
+            tools=list(BUILTIN_TOOLS),
             permission_mode="bypassPermissions",
             model=s.brain_model or None,
             cwd=str(workdir),
@@ -150,16 +154,18 @@ class ClaudeBackend:
 # ── the brain ────────────────────────────────────────────────────────
 
 def context_line() -> str:
-    from app.modules import commitments as cm
     from app.modules import meals
+    from app.modules import plans as pl
     now = clock.now()
-    open_ = get_db().all("SELECT id, title, due_at, state FROM commitments WHERE state IN ('active','postponed') OR "
-                         "(state = 'planned' AND substr(due_at,1,10) = ?) ORDER BY due_at LIMIT 8", (now.date().isoformat(),))
-    oc = "; ".join(f"#{c['id']} {c['due_at'][11:16]} {c['title']} ({cm.label_state(c['state'])})" for c in open_) or "nimic"
+    pl.materialize()
+    open_ = get_db().all("SELECT id, title, at, state FROM plans WHERE mine = 1 AND (state IN ('active','postponed') OR "
+                         "(state = 'planned' AND day = ?)) ORDER BY at IS NULL, at LIMIT 8", (now.date().isoformat(),))
+    oc = "; ".join(f"#{c['id']} {(c['at'] or '')[11:16] or 'oricând'} {c['title']} ({pl.label_state(c['state'])})"
+                   for c in open_) or "nimic"
     k = meals.today_kcal()
     days = ["luni", "marți", "miercuri", "joi", "vineri", "sâmbătă", "duminică"]
-    return (f"[context: {days[now.weekday()]} {now:%Y-%m-%d %H:%M}; ton: {cm.tone()}; jetoane amânare: {cm.tokens_left()}; "
-            f"angajamente: {oc}; mâncare azi ~{k['kcal_mid']}/{k['target']} kcal]")
+    return (f"[context: {days[now.weekday()]} {now:%Y-%m-%d %H:%M}; ton: {pl.tone()}; jetoane amânare: {pl.tokens_left()}; "
+            f"planuri azi: {oc}; mâncare azi ~{k['kcal_mid']}/{k['target']} kcal]")
 
 
 class Brain:
@@ -213,6 +219,15 @@ class Brain:
             data, mime = images[0]
             res = journal.add_photo(data, mime.split("/")[-1].replace("jpeg", "jpg"), caption=text)
             return Reply(res["message"] + " (fără creier nu pot estima calorii; scrie-mi „am mâncat … ~600 kcal”).", via="offline")
+        if text:  # still note what he did or promised, with the deterministic reader
+            from app.agent import observe
+            done = []
+            for name, args in observe.read(text):
+                res = await toolreg.call(name, args, toolreg.ToolContext(channel=channel))
+                if res.get("ok", True):
+                    done.append(res["message"].rstrip("."))
+            if done:
+                return Reply("; ".join(done) + ".", via="quick")
         return Reply("Creierul (Claude) nu e conectat acum, dar notez direct fraze simple: „am dat 45 pe filament”, "
                      "„am vândut X cu 120”, „jurnal: …”, „cântăresc 73 kg”, „anulează”.", via="offline")
 

@@ -1,7 +1,7 @@
 # Architecture
 
 Kairo (working name; one constant `ASSISTANT_NAME` in config) is a single assistant with
-one brain, one memory and one list of commitments, reachable through several "mouths":
+one brain, one memory and one list of plans, reachable through several "mouths":
 Telegram, the web PWA and voice on the Raspberry Pi.
 
 ```
@@ -13,7 +13,7 @@ Telegram, the web PWA and voice on the Raspberry Pi.
         │  core (FastAPI)     │   app/core
         │  ─ REST + WS events │
         │  ─ tool registry    │   app/core/tools.py   ← one list of actions
-        │  ─ scheduler        │   app/scheduler       ← commitments, rituals, routines
+        │  ─ scheduler        │   app/scheduler       ← plans, rituals, house actions
         │  ─ notifier         │   app/core/notify.py  ← proactive messages, escalation
         └──────────┬──────────┘
                    │
@@ -24,7 +24,7 @@ Telegram, the web PWA and voice on the Raspberry Pi.
         │  + offline parser   │   deterministic fast path / fallback (no network)
         └──────────┬──────────┘
                    │
-   modules: finance, journal, commitments, routines, meals, health, home,
+   modules: finance, journal, plans (+ actions),  meals, health, home,
             transit, memory, dev                         app/modules
    integrations: wled, home_assistant, music, gtfs, weather, telegram, voice
                  (each with a simulator)                 app/integrations
@@ -40,7 +40,7 @@ Telegram, the web PWA and voice on the Raspberry Pi.
   facade (fast tools subset). "Every UI action is a tool and vice versa."
 * **Money is integer minor units** (bani / cents). `amount_minor` + `currency` + the
   RON/EUR rate saved on the transaction date. No floats in storage.
-* **Commitments state machine lives in code** (`app/modules/commitments.py`), not in the
+* **Plans state machine lives in code** (`app/modules/plans.py`), not in the
   prompt. Postpone tokens, escalation ladder, vacation mode and the emergency "fail
   switch" are enforced by the code; the LLM can only call the transitions that the code
   allows.
@@ -74,11 +74,14 @@ the health-check target for dev-mode rollback.
 
 The scheduler ticks every 20 s. It:
 
-1. activates commitments whose time arrived and walks the escalation ladder
+1. materializes habits into today's plans, activates plans whose time arrived and walks the escalation ladder
    (Telegram → voice on the desk → LED pulse → repeat → missed + discussed in the evening);
 2. runs rituals (morning briefing, evening planning + journal question, weekly report,
    weekly/monthly money report);
-3. fires routines (time, sunrise/sunset, wake alarm, presence, commitment events).
+3. runs house actions attached to plans (wake, evening) at their lead time.
+
+Model (v2, 17 Dec): **moments** (things done, from speech/journal) → **habits** (series, said or learned
+nightly from moments) → **plans** (one day's item: a promise or a habit occurrence, optional house actions).
 
 Outgoing messages go through `notify.py`, which writes them into the `messages` table
 (same conversation for every channel) and pushes them on the WebSocket event bus; the

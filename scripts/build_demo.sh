@@ -16,7 +16,7 @@ python - <<'PY'
 p = "web/dist-demo/index.html"
 s = open(p, encoding="utf-8").read()
 meta = ('<meta name="claude:search" content="Demo interactiv al asistentului personal Kairo, cu date inventate. '
-        'Ecrane de telefon pentru bani, jurnal, angajamente cu negociere, rutine, casă și setări. Interfață întunecată cu accent portocaliu.">')
+        'Ecrane de telefon: ziua cu planuri, bani pe proiecte, jurnal și ce a învățat Kairo despre tine. Interfață întunecată cu accent portocaliu.">')
 fonts = ('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500'
          '&family=IBM+Plex+Sans:wght@400;500;600&display=swap">')
 s = s.replace("</title>", "</title>\n    " + meta + "\n    " + fonts, 1).replace("<title>Kairo</title>", "<title>Kairo – demo</title>")

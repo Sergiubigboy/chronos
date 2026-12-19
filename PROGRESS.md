@@ -1,6 +1,6 @@
 # Progress
 
-Updated: 2026-12-17. Tests: 58 passed (`make test`), ruff clean, web `tsc -b` + `vite build` clean.
+Updated: 2026-12-17. Tests: 70 passed (`make test`), ruff clean, web `tsc -b` + `vite build` clean.
 
 | # | Stage | Status | Notes |
 |---|---|---|---|
@@ -13,6 +13,7 @@ Updated: 2026-12-17. Tests: 58 passed (`make test`), ruff clean, web `tsc -b` + 
 | 6 | Meals + health | ✅ | Folded into the conversation (decision 15); meal photos estimated by the brain; weight/measurements/gym |
 | 7 | Voice | ✅ (simulator) | Wake word (openWakeWord), Gemini Live facade with fast tools + `ask_brain`, fallback STT → brain → TTS, mic muted while speaking, daily cost limits. Gemini Live verified with a real session (tool call + audio); not yet on real mic/speaker |
 | 9 | Project hub | ✅ (fake runner) | New projects built by Claude Code on the Pi, one git repo each, Telegram reports, resume/undo |
+| 10 | v2 redesign | ✅ | Plans/habits/moments replace commitments+routines (migration 002), habits learned from what he does, projects-centric money, pages Azi/Bani/Jurnal/Tu, talk button with auto hang-up. Branch `claude/project-thread-x457qk` |
 | 8 | Dev mode + delivery | ✅ | Worktree branch → Claude Code → tests → approval → merge → restart → health check → rollback (tested with fake ops). systemd units, `deploy/install_pi.sh`, `.env.example`, HANDOFF |
 
 ## Open

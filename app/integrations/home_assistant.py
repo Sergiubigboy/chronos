@@ -24,6 +24,10 @@ class SimHA:
         s = self.states.get(entity_id)
         return {"entity_id": entity_id, **s} if s else None
 
+    async def services(self) -> dict:
+        return {"music_assistant": ["play_media"], "google_assistant_sdk": ["send_text_command"],
+                "media_player": ["media_play", "volume_set"], "climate": ["set_hvac_mode"]}
+
     async def call(self, domain: str, service: str, data: dict | None = None) -> list:
         key = f"{domain}.{service}"
         if key in self.fail_services:
@@ -66,6 +70,13 @@ class HomeAssistant:
                 return None
             r.raise_for_status()
             return r.json()
+
+    async def services(self) -> dict:
+        """{domain: [service, …]} – what this Home Assistant can actually do."""
+        async with httpx.AsyncClient(timeout=6, headers=self.headers) as c:
+            r = await c.get(f"{self.url}/api/services")
+            r.raise_for_status()
+            return {d["domain"]: list((d.get("services") or {}).keys()) for d in r.json()}
 
     async def call(self, domain: str, service: str, data: dict | None = None) -> list:
         async with httpx.AsyncClient(timeout=10, headers=self.headers) as c:

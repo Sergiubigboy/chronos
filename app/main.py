@@ -5,10 +5,11 @@ import asyncio
 import logging
 import mimetypes
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from app.core import clock, prefs
@@ -68,7 +69,10 @@ async def lifespan(app: FastAPI):
     if not getattr(app.state, "no_scheduler", False):
         sched.start()
     app.state.scheduler = sched
+    from app.modules import dev
+    after = asyncio.create_task(dev.after_start())
     yield
+    after.cancel()
     await sched.stop()
     from app.agent.brain import brain
     await brain.close()
@@ -154,13 +158,17 @@ async def tool_call(name: str, request: Request):
 
 @app.get("/api/today")
 async def today():
+    """The Today screen: the day as one list (your plans + what Kairo does), what you did, tomorrow, money, bus."""
     from app.core.notify import recent
-    from app.modules import commitments as cm
     from app.modules import finance, meals
+    from app.modules import plans as pl
     db = get_db()
     now = clock.now()
-    open_ = [c for c in cm.list_("today")["commitments"]]
-    nxt = next((c for c in open_ if c["state"] in ("active", "postponed", "planned")), None)
+    day = pl.day_view()
+    mine = [p for p in day["items"] if p["mine"]]
+    nxt = next((p for p in mine if p["state"] == "active"), None) or \
+        next((p for p in mine if p["state"] in ("postponed", "planned") and p["time"]), None) or \
+        next((p for p in mine if p["state"] in ("postponed", "planned")), None)
     s_today = finance.summary("today")
     s_month = finance.summary("month")
     bus_info = None
@@ -173,24 +181,42 @@ async def today():
             bus_info = {"dest": o["label"], "message": o["message"], "options": o["options"][:2], "walk_min": o["walk_min"]}
     except Exception as e:  # noqa: BLE001
         bus_info = {"error": str(e)}
-    last = db.one("SELECT ts, text FROM messages WHERE role = 'assistant' ORDER BY id DESC LIMIT 1")
+    tomorrow = pl.day_view(now.date() + timedelta(days=1))
+    learned = db.all("SELECT id, title, why FROM habits WHERE origin = 'învățat' AND status = 'activ' AND strict = 0 "
+                     "AND created_at >= ? ORDER BY id DESC LIMIT 2", (clock.iso(now - timedelta(days=3)),))
     return {
         "now": clock.iso(now), "name": prefs.get("assistant_name"),
-        "next": nxt, "commitments": open_, "tokens_left": cm.tokens_left(), "tone": cm.tone(),
+        "next": nxt, "day": day, "tomorrow": [p for p in tomorrow["items"] if p["mine"] or p["actions"]],
+        "tokens_left": pl.tokens_left(), "tone": pl.tone(), "learned": learned,
         "money": {"today_out": s_today["out_minor"], "today_in": s_today["in_minor"], "month_out": s_month["out_minor"],
                   "month_in": s_month["in_minor"], "total": s_month["total_minor"], "goal": s_month["goal"]},
-        "food": meals.today_kcal(), "bus": bus_info, "last_message": last,
-        "away": cm.is_away(now.date()), "recent": recent(3),
+        "food": meals.today_kcal(), "bus": bus_info, "away": pl.is_away(now.date()), "recent": recent(3),
     }
+
+
+@app.get("/api/plans")
+async def plans_view(scope: str = "today"):
+    from app.modules import plans as pl
+    return {**pl.list_(scope), "stats": pl.stats(7), "patterns": pl.patterns(), "tone": pl.tone(),
+            "away": pl.is_away(clock.today())}
 
 
 @app.get("/api/finance/overview")
 async def finance_overview(period: str = "month"):
     from app.modules import finance
     s = finance.summary(period)
-    return {**s, "transactions": finance.list_transactions(limit=60)["transactions"], "stock": finance.stock(),
-            "debts": finance.debts(), "series": finance.daily_series(90), "all_projects": finance.project_profit(),
-            "categories": finance.categories()}
+    return {**s, "projects": finance.projects_overview(), "debts": finance.debts(), "series": finance.daily_series(90),
+            "categories": finance.categories(), "transactions": finance.list_transactions(limit=30)["transactions"]}
+
+
+@app.get("/api/finance/project/{slug}")
+async def finance_project(slug: str):
+    from app.core.tools import ToolError
+    from app.modules import finance
+    try:
+        return finance.project_detail(slug)
+    except ToolError as e:
+        raise HTTPException(404, str(e)) from e
 
 
 @app.get("/api/finance/transactions")
@@ -246,29 +272,40 @@ async def photo(kind: str, name: str, request: Request):
     return FileResponse(f, headers={"Cache-Control": "private, max-age=86400"})
 
 
-@app.get("/api/commitments")
-async def commitments(scope: str = "today"):
-    from app.modules import commitments as cm
-    return {**cm.list_(scope), "stats": cm.stats(7), "patterns": cm.patterns(), "tone": cm.tone(),
-            "away": cm.is_away(clock.today())}
-
-
-@app.get("/api/timeline")
-async def timeline(day: str | None = None):
-    from app.modules import routines
-    return {**routines.timeline(day), "routines": routines.list_()["routines"]}
+@app.get("/api/you")
+async def you():
+    """What Kairo learned about you: habits, body, the month in numbers, what it remembers."""
+    from app.modules import health, meals
+    from app.modules import plans as pl
+    db = get_db()
+    t = clock.today()
+    m_start = t.replace(day=1).isoformat()
+    month = {
+        "done": db.scalar("SELECT COUNT(*) FROM plans WHERE state = 'done' AND mine = 1 AND day >= ?", (m_start,)) or 0,
+        "missed": db.scalar("SELECT COUNT(*) FROM plans WHERE state = 'missed' AND day >= ?", (m_start,)) or 0,
+        "gym": db.scalar("SELECT COUNT(*) FROM gym_sessions WHERE date >= ?", (m_start,)) or 0,
+        "journal_days": db.scalar("SELECT COUNT(DISTINCT day) FROM journal_entries WHERE day >= ? AND kind='entry'", (m_start,)) or 0,
+        "moments": db.scalar("SELECT COUNT(*) FROM moments WHERE day >= ?", (m_start,)) or 0,
+    }
+    weeks = []
+    for k in range(7, -1, -1):
+        a = t - timedelta(days=t.weekday() + 7 * k)
+        b = a + timedelta(days=6)
+        weeks.append({"start": a.isoformat(),  # things done = every moment (said, written, gym, plans done)
+                      "done": db.scalar("SELECT COUNT(*) FROM moments WHERE day BETWEEN ? AND ?",
+                                        (a.isoformat(), b.isoformat())) or 0,
+                      "missed": db.scalar("SELECT COUNT(*) FROM plans WHERE state='missed' AND day BETWEEN ? AND ?",
+                                          (a.isoformat(), b.isoformat())) or 0})
+    facts = db.all("SELECT id, topic, text FROM facts ORDER BY id DESC LIMIT 12")
+    return {"habits": pl.habits_list()["habits"], "stats": pl.stats(7), "patterns": pl.patterns(), "tone": pl.tone(),
+            "month": month, "weeks": weeks, "body": {**health.overview(), "food": meals.today()}, "facts": facts,
+            "away": pl.is_away(t), "tokens_left": pl.tokens_left(), "emergency_left": pl.emergency_left()}
 
 
 @app.get("/api/home")
 async def home_status():
     from app.modules import home
     return await home.status()
-
-
-@app.get("/api/health/overview")
-async def health_overview():
-    from app.modules import health, meals
-    return {**health.overview(), "food": meals.today()}
 
 
 # ── chat ─────────────────────────────────────────────────────────────
@@ -350,7 +387,7 @@ async def backup_now():
 async def confirm(token: str):
     from app.core.notify import send
     from app.core.tools import ToolError
-    from app.modules.commitments import confirm_token
+    from app.modules.plans import confirm_token
     try:
         r = confirm_token(token)
     except ToolError as e:
@@ -394,6 +431,7 @@ async def voice_models():
     from app.voice.realtime import LIVE_MODELS
     s = get_settings()
     return {"models": LIVE_MODELS, "default": s.gemini_live_model, "ready": bool(s.gemini_api_key),
+            "idle_s": prefs.get("voice_idle_end_s"),
             "brain": "Claude" if (s.brain_enabled and (s.claude_code_oauth_token or s.anthropic_api_key)) else "offline"}
 
 
@@ -429,7 +467,8 @@ async def voice_live(socket: WebSocket):
 
 @app.get("/voce")
 async def voice_page():
-    return FileResponse(ROOT / "app" / "voice" / "voce.html", headers={"Cache-Control": "no-cache"})
+    """Old bookmark: the voice now lives in the app (the big button), this opens it straight away."""
+    return RedirectResponse("/?voce=1")
 
 
 # ── web app (PWA) ────────────────────────────────────────────────────

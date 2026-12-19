@@ -62,10 +62,10 @@ def set_limit(what: str, usd: float) -> dict:
     return {"message": f"Limita pentru {what}: {usd:.2f}$/zi."}
 
 
-@tool("system_metrics", "Măsurători de folosire pentru ideea de produs: angajamente făcute/amânate/ratate, opriri.",
+@tool("system_metrics", "Măsurători de folosire pentru ideea de produs: planuri făcute/amânate/ratate, opriri.",
       {"days": {"type": "integer"}})
 def metrics(days: int = 30) -> dict:
-    from app.modules.commitments import stats
+    from app.modules.plans import stats
     s = stats(days)
     return {"stats": s, "message": f"Ultimele {days} zile: {s['done']} făcute, {s['postponed']} amânări, {s['missed']} ratate, "
                                    f"rată {s['rate']}%, oprit de {s['assistant_stopped']} ori."}
@@ -112,3 +112,11 @@ def prefs_list() -> dict:
     from app.core import prefs
     items = prefs.schema_with_values()
     return {"prefs": items, "message": "; ".join(f"{i['label']}: {i['value']}" for i in items)}
+
+
+@tool("system_diagnose", "Verifică tot ce folosesc: LED-uri, Home Assistant, muzica, Gemini, Claude, Telegram. "
+      "Folosește-o când ceva nu merge, înainte să ghicești.", fast=True)
+async def diagnose() -> dict:
+    from app import diag
+    rows = await diag.run()
+    return {"checks": rows, "message": diag.text(rows)}

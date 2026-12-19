@@ -28,11 +28,11 @@ def _brain():
 
 async def morning_briefing(voice: bool = False) -> str:
     from app.integrations import weather
-    from app.modules import commitments as cm
     from app.modules import finance, journal
+    from app.modules import plans as cm
     w = await weather.current()
-    today = cm.list_("today")["commitments"]
-    com = "; ".join(f"{c['due_at'][11:16]} {c['title']}" for c in today if c["state"] in ("planned", "postponed", "active")) or "nimic fix"
+    today = [p for p in cm.list_("today")["plans"] if p["mine"]]
+    com = "; ".join(f"{c['time'] or 'oricând'} {c['title']}" for c in today if c["state"] in ("planned", "postponed", "active")) or "nimic fix"
     s = finance.summary("month")
     money = f"cheltuit {fmt(s['out_minor'])}, intrat {fmt(s['in_minor'])}"
     bus = "—"
@@ -40,12 +40,12 @@ async def morning_briefing(voice: bool = False) -> str:
         from app.modules import transit
         for c in today:
             if "sal" in c["title"].lower():
-                bus = transit.next_bus("sala", c["due_at"][11:16])["message"]
+                bus = transit.next_bus("sala", c["time"])["message"] if c["time"] else "—"
                 break
     except Exception:  # noqa: BLE001
         pass
     otd = journal.on_this_day()
-    memory = f"Acum un an a scris: {otd['message'][:200]}" if otd["memories"] else ""
+    memory = f"Din jurnal, {otd['message'][:200]}" if otd["memories"] else ""
     days = ["luni", "marți", "miercuri", "joi", "vineri", "sâmbătă", "duminică"]
     d = clock.today()
     text = await _brain().complete(prompt("morning", date=f"{days[d.weekday()]} {d:%d.%m}", weather=weather.text(w),
@@ -59,14 +59,15 @@ async def morning_briefing(voice: bool = False) -> str:
 
 
 async def evening_planning() -> str:
-    from app.modules import commitments as cm
     from app.modules import meals
+    from app.modules import plans as cm
     db = get_db()
     t = clock.today()
-    missed = [r["title"] for r in db.all("SELECT title FROM commitments WHERE state='missed' AND substr(closed_at,1,10)=?", (t.isoformat(),))]
+    missed = [r["title"] for r in db.all("SELECT title FROM plans WHERE state='missed' AND substr(closed_at,1,10)=?", (t.isoformat(),))]
     s = cm.stats(1)
-    tomorrow = [f"{r['due_at'][11:16]} {r['title']}" for r in db.all(
-        "SELECT title, due_at FROM commitments WHERE substr(due_at,1,10)=? AND state IN ('planned','postponed') ORDER BY due_at",
+    cm.materialize()
+    tomorrow = [f"{(r['at'] or '')[11:16] or 'oricând'} {r['title']}" for r in db.all(
+        "SELECT title, at FROM plans WHERE day=? AND mine = 1 AND state IN ('planned','postponed') ORDER BY at IS NULL, at",
         ((t + timedelta(days=1)).isoformat(),))]
     k = meals.today_kcal()
     text = await _brain().complete(prompt("evening", missed=", ".join(missed) or "niciunul", done=s["done"],
@@ -76,15 +77,15 @@ async def evening_planning() -> str:
         text = "Cum a fost azi? Scrie-mi câteva vorbe pentru jurnal."
         if missed:
             text += f" Am rămas cu „{missed[0]}” nefăcut – ce s-a întâmplat?"
-        text += " Și ce faci mâine, cu ore?"
+        text += " Și ce vrei să faci mâine?"
     db.kv_set("evening.awaiting", t.isoformat())
     send(text, kind="evening")
     return text
 
 
 async def weekly_report() -> str:
-    from app.modules import commitments as cm
     from app.modules import finance, journal
+    from app.modules import plans as cm
     parts = [cm.report()["message"]]
     wm = journal.week_material()
     if wm["days_written"]:
@@ -112,8 +113,15 @@ async def money_report(period: str) -> str:
 
 
 async def nightly() -> None:
-    """Conversation summary of yesterday into the vault + daily backup."""
+    """Conversation summary of yesterday into the vault, habits learned from the last weeks, daily backup."""
     from app.modules import memory
+    from app.modules import plans
+    try:
+        plans.learn()
+        if clock.today().weekday() == 6:
+            await learn_from_journal()
+    except Exception:  # noqa: BLE001
+        log.exception("habit learning failed")
     y = (clock.today() - timedelta(days=1)).isoformat()
     convo = memory.messages_for_day(y)
     if convo:
@@ -126,3 +134,18 @@ async def nightly() -> None:
         run_backup()
     except Exception:  # noqa: BLE001
         log.exception("backup failed")
+
+
+async def learn_from_journal() -> str | None:
+    """Weekly: the brain reads two weeks of journal + what was done and adds the habits only text reveals."""
+    from app.modules import plans
+    db = get_db()
+    since = (clock.today() - timedelta(days=14)).isoformat()
+    entries = db.all("SELECT day, text FROM journal_entries WHERE day >= ? AND kind = 'entry' ORDER BY day", (since,))
+    if len(entries) < 3:
+        return None
+    did = db.all("SELECT day, substr(ts, 12, 5) t, title FROM moments WHERE day >= ? ORDER BY ts", (since,))
+    known = plans.habits_list()["message"]
+    text = "\n".join(f"{e['day']}: {e['text'][:600]}" for e in entries)
+    acts = "; ".join(f"{d['day']} {d['t']} {d['title']}" for d in did)
+    return await _brain().complete(prompt("habits", journal=text[:7000], moments=acts[:3000], known=known), proactive=False)

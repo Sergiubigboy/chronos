@@ -88,8 +88,9 @@ class Settings(BaseSettings):
     kcal_target: int = 3200
 
     # dev mode
-    dev_mode_enabled: bool = False
+    dev_mode_enabled: bool = True
     dev_service_name: str = "kairo-core"
+    dev_repo: str = ""  # default: this checkout
     health_url: str = "http://127.0.0.1:8420/api/health"
 
     # project hub (new projects built by Claude Code on the Pi)

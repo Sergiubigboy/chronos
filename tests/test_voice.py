@@ -78,7 +78,7 @@ async def test_fast_tools_and_declarations(core):
     assert "home_lights" in names and "finance_add_transaction" in names
     assert "dev_request" not in names and "journal_search" not in names
     decls = realtime.function_declarations(tools)
-    assert decls[-1]["name"] == "ask_brain"
+    assert [d["name"] for d in decls[-2:]] == ["ask_brain", "end_conversation"]
     setup = realtime.GeminiLive().setup_message(tools)["setup"]
     assert setup["generationConfig"]["responseModalities"] == ["AUDIO"]
     assert "Sergiu" in setup["systemInstruction"]["parts"][0]["text"]
@@ -221,3 +221,22 @@ def test_ask_brain_runs_in_background(fresh_env, monkeypatch):
     decl = next(d for d in ws.sent[0]["setup"]["tools"][0]["functionDeclarations"] if d["name"] == "ask_brain")
     assert decl["behavior"] == "NON_BLOCKING"
     assert "context:" in ws.sent[0]["setup"]["systemInstruction"]["parts"][0]["text"]
+
+
+def test_saying_gata_hangs_up(fresh_env, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.voice import web_relay
+    app.state.no_scheduler = True
+    monkeypatch.setattr(get_settings(), "gemini_api_key", "k")
+    ws = FakeWS([{"setupComplete": {}},
+                 {"serverContent": {"inputTranscription": {"text": "gata, mersi"}}},
+                 {"toolCall": {"functionCalls": [{"id": "e1", "name": "end_conversation", "args": {}}]}}])
+    monkeypatch.setattr(web_relay.websockets, "connect", lambda *a, **k: ws)
+    with TestClient(app) as c:
+        c.post("/api/auth/login", json={"pin": "0000"})
+        assert c.get("/api/voice/models").json()["idle_s"] == 8
+        with c.websocket_connect("/api/voice/live") as b:
+            seen = [b.receive_json()["type"] for _ in range(4)]
+    assert seen == ["ready", "heard", "tool", "end"]

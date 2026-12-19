@@ -26,17 +26,63 @@ async def _ga_play(query: str) -> None:
     await get_ha().call("google_assistant_sdk", "send_text_command", {"command": f"play {query} on {SPEAKER_NAME}"})
 
 
+_caps: dict | None = None
+
+
+async def capabilities(refresh: bool = False) -> dict:
+    """Which backends this Home Assistant really has, and whether the speaker entity exists. Cached."""
+    global _caps
+    if _caps is not None and not refresh:
+        return _caps
+    s = get_settings()
+    ha = get_ha()
+    caps = {"ha": False, "ma": False, "ga": False, "speaker": False, "error": None}
+    try:
+        sv = await ha.services()
+        caps["ha"] = True
+        caps["ma"] = "play_media" in sv.get("music_assistant", [])
+        caps["ga"] = "send_text_command" in sv.get("google_assistant_sdk", [])
+        caps["speaker"] = (await ha.state(s.ha_speaker_entity)) is not None
+    except Exception as e:  # noqa: BLE001
+        caps["error"] = _human(e)
+    _caps = caps
+    return caps
+
+
+def _human(e: Exception) -> str:
+    import httpx
+    url = get_settings().ha_url or "(HA_URL gol în .env)"
+    if isinstance(e, httpx.ConnectError | httpx.ConnectTimeout):
+        return f"nu ajung la Home Assistant ({url}); ești în aceeași rețea?"
+    if isinstance(e, httpx.TimeoutException):
+        return f"Home Assistant ({url}) nu răspunde"
+    if isinstance(e, httpx.HTTPStatusError):
+        code = e.response.status_code
+        if code in (401, 403):
+            return "Home Assistant refuză tokenul (HA_TOKEN)"
+        return f"Home Assistant a răspuns {code}: {e.response.text[:120]}"
+    return f"{type(e).__name__}: {e}"
+
+
 async def play(query: str, media_type: str = "playlist") -> dict:
     backend = get_settings().music_backend
-    order = {"music_assistant": ["ma"], "google_assistant": ["ga"], "auto": ["ma", "ga"], "sim": ["ma"]}.get(backend, ["ma", "ga"])
+    if backend == "auto":
+        caps = await capabilities()
+        order = (["ma"] if caps["ma"] and caps["speaker"] else []) + (["ga"] if caps["ga"] or not caps["ha"] else [])
+        if caps["ha"] and not order:
+            return {"ok": False, "errors": ["Home Assistant nu are nici Music Assistant (cu boxa "
+                                            f"{get_settings().ha_speaker_entity}), nici Google Assistant SDK"]}
+        order = order or ["ma", "ga"]
+    else:
+        order = {"music_assistant": ["ma"], "google_assistant": ["ga"], "sim": ["ma"]}.get(backend, ["ma", "ga"])
     errors = []
     for b in order:
         try:
             await (_ma_play(query, media_type) if b == "ma" else _ga_play(query))
-            return {"ok": True, "backend": "Music Assistant" if b == "ma" else "Google Assistant (rezervă)"}
+            return {"ok": True, "backend": "Music Assistant" if b == "ma" else "Google Assistant"}
         except Exception as e:  # noqa: BLE001
             log.warning("music backend %s failed: %s", b, e)
-            errors.append(f"{b}: {e}")
+            errors.append(("Music Assistant: " if b == "ma" else "Google Assistant: ") + _human(e))
     return {"ok": False, "errors": errors}
 
 

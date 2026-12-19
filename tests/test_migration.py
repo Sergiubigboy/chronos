@@ -72,9 +72,9 @@ def test_migration_from_zip_and_other_data(fresh_env, fixture_data, tmp_path):
     assert (data / "archive" / "README.md").exists()
     assert (data / "archive" / "chronos_data" / "reminders.json").exists()
     assert (data / "config" / "bus_config.json").exists()
-    assert (data / "migration_report.md").read_text().count("✓") == 4
+    assert (data / "migration_report.md").read_text(encoding="utf-8").count("✓") == 4
     # vault export
-    md = (data / "vault" / "Assistant" / "Jurnal" / "2026-11-03.md").read_text()
+    md = (data / "vault" / "Assistant" / "Jurnal" / "2026-11-03.md").read_text(encoding="utf-8")
     assert "Am fost la sală" in md and "Rezumat" in md and "![[2026-11-03_sala.jpg]]" in md
 
 

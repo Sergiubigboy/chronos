@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { useData } from "../lib/live";
 import { toast } from "../lib/toast";
+import { go } from "../lib/nav";
 import { Icon } from "../components/Icon";
 import { Label, Toggle } from "../components/ui";
 
@@ -12,15 +13,15 @@ type S = { lights: { on: boolean; bri: number; rgb: number[] }; music: { state: 
 const SWATCH: [string, string][] = [["cald", "#ffaa5a"], ["alb", "#fff6ea"], ["roșu", "#ff3b1f"], ["portocaliu", "#ff7a1a"], ["verde", "#3bd47a"], ["albastru", "#2f6bff"], ["mov", "#9a4dff"]];
 
 export function House() {
-  const { data, reload } = useData<S>("/api/home", ["tool", "routine"]);
+  const { data, reload } = useData<S>("/api/home", ["tool", "plan"]);
   const [bri, setBri] = useState(50);
   const [query, setQuery] = useState("");
   useEffect(() => { if (data) setBri(Math.round(data.lights.bri / 2.55)); }, [data?.lights.bri]);
   const t = async (name: string, args: Record<string, unknown>) => { const r = await api.tool(name, args); toast(r.message); reload(); };
-  if (!data) return <div className="topbar"><h1>Casă</h1></div>;
+  if (!data) return null;
   return (
     <>
-      <div className="topbar"><h1>Casă</h1>{(data.simulated.wled || data.simulated.ha) && <span className="pill">simulator</span>}</div>
+      <div className="topbar"><button className="btn ghost small" onClick={() => go("tu")}><Icon name="back" size={18} />Tu</button><h1>Casă</h1>{(data.simulated.wled || data.simulated.ha) && <span className="pill">simulator</span>}</div>
 
       <section className="section">
         <div className="between">

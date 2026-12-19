@@ -8,9 +8,9 @@ from datetime import datetime
 from app.core import clock, prefs
 from app.core.db import get_db
 from app.core.events import bus
-from app.core.notify import commitment_buttons, nudge_text, send, speak
-from app.modules import commitments as cm
-from app.modules import routines
+from app.core.notify import nudge_text, plan_buttons, send, speak
+from app.modules import actions as house
+from app.modules import plans as pl
 from app.scheduler import rituals
 
 log = logging.getLogger("kairo.scheduler")
@@ -18,12 +18,19 @@ TICK_S = 20
 
 
 async def perform(action: dict) -> None:
-    c = action["commitment"]
-    tone = cm.tone()
-    fmt = {"title": c["title"], "time": c["due_at"][11:16], "tokens": action.get("tokens_left", cm.tokens_left())}
     kind = action["type"]
-    if kind in ("telegram", "telegram_soft", "insist"):
-        send(nudge_text(kind, tone, **fmt), buttons=commitment_buttons(c["id"], cm.tokens_left()), kind="commitment")
+    if kind == "run_actions":
+        asyncio.create_task(_safe(house.run(action["steps"])))
+        return
+    p = action["plan"]
+    tone = pl.tone()
+    left = action.get("tokens_left", pl.tokens_left())
+    fmt = {"title": p["title"], "time": p["time"] or "azi", "tokens": left}
+    if kind == "checkin":
+        send(nudge_text("checkin", tone, **fmt), buttons=plan_buttons(p["id"], left, gentle=True), kind="plan")
+    elif kind in ("telegram", "telegram_soft", "insist"):
+        key = kind if p["time"] else ("flex" if kind != "insist" else "insist")
+        send(nudge_text(key, tone, **fmt), buttons=plan_buttons(p["id"], left), kind="plan")
         if kind == "insist":
             speak(nudge_text("voice", tone, **fmt))
     elif kind == "voice":
@@ -33,8 +40,6 @@ async def perform(action: dict) -> None:
         asyncio.create_task(_safe(wled.pulse("portocaliu", times=4)))
     elif kind == "missed":
         send(nudge_text("missed", tone, **fmt), kind="missed")
-        for rid in routines.event_routines("commitment", event="missed", title=c["title"]):
-            asyncio.create_task(_safe(routines.run_routine(rid)))
 
 
 async def _safe(coro) -> None:
@@ -76,21 +81,36 @@ class Scheduler:
         self._last_presence: bool | None = None
         self._events = bus.subscribe()
 
+    def _maybe_update(self) -> None:
+        """Self-update from GitHub, only when the launcher can restart us (never in tests)."""
+        import os
+        import time
+        if not os.environ.get("KAIRO_LAUNCHER") or not prefs.get("auto_update"):
+            return
+        last = getattr(self, "_last_update", None)
+        if last is None:  # first check 2 minutes after start, not during boot
+            self._last_update = time.monotonic() - prefs.get("update_check_min") * 60 + 120
+            return
+        if time.monotonic() - last < prefs.get("update_check_min") * 60:
+            return
+        self._last_update = time.monotonic()
+        from app.modules import update
+        asyncio.create_task(_safe(update.check()))
+
     async def tick(self, now: datetime | None = None) -> list[str]:
         now = now or clock.now()
         did = []
+        self._maybe_update()
         paused = get_db().kv_get("paused_until")
         if paused and paused > clock.iso(now):
             return did
-        for a in cm.due_actions(now):
+        for a in pl.due_actions(now):
             await perform(a)
-            did.append(f"commitment:{a['type']}:{a['commitment']['id']}")
-        for rid in routines.due(now):
-            asyncio.create_task(_safe(routines.run_routine(rid)))
-            did.append(f"routine:{rid}")
+            did.append(f"plan:{a['type']}:{a['plan']['id']}")
         t = rituals.ritual_times()
-        away = cm.is_away(now.date())
-        woke_by_routine = get_db().scalar("SELECT COUNT(*) FROM routines WHERE template='trezire' AND substr(last_run_at,1,10)=?",
+        away = pl.is_away(now.date())
+        woke_by_routine = get_db().scalar("SELECT COUNT(*) FROM plan_events e JOIN plans p ON p.id = e.plan_id "
+                                          "WHERE e.event = 'actions' AND p.title = 'Trezire' AND substr(e.ts,1,10) = ?",
                                           (now.date().isoformat(),))
         for name, fn in (("morning", rituals.morning_briefing), ("evening", rituals.evening_planning),
                          ("weekly", rituals.weekly_report), ("nightly", rituals.nightly)):
@@ -120,17 +140,11 @@ class Scheduler:
         if p is not None and self._last_presence is not None and p != self._last_presence:
             state = "arrive" if p else "leave"
             bus.publish("presence", {"state": state})
-            for rid in routines.event_routines("presence", state=state):
-                asyncio.create_task(_safe(routines.run_routine(rid)))
         self._last_presence = p
 
     def _drain_events(self) -> None:
         while not self._events.empty():
-            e = self._events.get_nowait()
-            if e["type"] == "commitment" and e["data"].get("state") == "done":
-                c = get_db().one("SELECT title FROM commitments WHERE id = ?", (e["data"]["id"],))
-                for rid in routines.event_routines("commitment", event="done", title=c["title"] if c else ""):
-                    asyncio.create_task(_safe(routines.run_routine(rid)))
+            self._events.get_nowait()
 
     async def run(self) -> None:
         while True:

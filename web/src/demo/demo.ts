@@ -49,7 +49,7 @@ export async function installDemo() {
   const tag = document.createElement("div");
   tag.textContent = "demo · date inventate";
   tag.style.cssText = "position:fixed;top:6px;right:50%;transform:translateX(50%);z-index:99;font:500 11px var(--mono,monospace);"
-    + "padding:3px 8px;border-radius:99px;background:var(--accent,#ff7a1a);color:#111;pointer-events:none;opacity:.9";
+    + "padding:3px 8px;border-radius:99px;background:var(--signal,#22c55e);color:var(--signal-ink,#111);pointer-events:none;opacity:.9";
   document.body.appendChild(tag);
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;

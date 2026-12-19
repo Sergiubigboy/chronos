@@ -7,7 +7,8 @@ import pytest
 from app.core import clock
 from app.core.tools import call
 from app.integrations import home_assistant, wled
-from app.modules import routines
+from app.modules import actions as house
+from app.modules import plans as pl
 
 
 @pytest.fixture(autouse=True)
@@ -15,39 +16,42 @@ def sims():
     w, h = wled.SimWLED(), home_assistant.SimHA()
     wled.set_wled(w)
     home_assistant.set_ha(h)
+    from app.integrations import music
+    music._caps = None
     yield w, h
     wled.set_wled(None)
     home_assistant.set_ha(None)
 
 
-async def test_wake_routine_from_one_sentence(fresh_env, sims):
+async def test_wake_up_from_one_sentence(fresh_env, sims):
     w, h = sims
-    r = await call("routines_wake", {"at": "07:00", "when": "mâine"})
+    r = await call("plans_wake", {"at": "07:00", "when": "mâine"})
     assert r["ok"] and "06:50" in r["message"]
-    assert r["next_at"] == "2026-12-18T06:50:00"
-    tl = routines.timeline("2026-12-18")
-    steps = tl["items"][0]["steps"]
-    assert [s["at"] for s in steps] == ["06:50", "06:50", "07:00", "07:00", "07:04"]
+    day = pl.day_view(datetime(2026, 12, 18).date())
+    wake = day["items"][0]
+    assert wake["title"] == "Trezire" and wake["time"] == "07:00" and "Lumină 85%" in wake["actions"]
     # simulate the morning
     clock.freeze(datetime(2026, 12, 18, 6, 50))
-    rid = routines.due(clock.now())
-    assert rid == [r["id"]]
-    res = await routines.run_routine(rid[0], speed=0)
+    acts = pl.due_actions()
+    assert [a["type"] for a in acts] == ["run_actions"]
+    log = await house.run(acts[0]["steps"], speed=0)
     assert w.history[0]["bri"] == 1 and w.history[1]["tt"] == 600 and w.history[1]["bri"] == round(85 * 2.55)
     played = [c for c in h.calls if c["service"] == "music_assistant.play_media"]
     assert played and played[0]["data"]["media_id"] == "Morning Chill"
     vols = [c["data"]["volume_level"] for c in h.calls if c["service"] == "media_player.volume_set"]
     assert vols[0] == 0.08 and abs(vols[-1] - 0.35) < 1e-9
-    assert any("Briefing" in line for line in res["log"])
-    # one-shot: disabled after running
-    assert fresh_env.scalar("SELECT enabled FROM routines WHERE id = ?", (r["id"],)) == 0
+    assert any("Briefing" in line for line in log)
+    # runs once
+    assert pl.due_actions() == []
 
 
 async def test_music_falls_back_to_google_assistant(fresh_env, sims):
     _, h = sims
+    from app.integrations import music
+    music._caps = None
     h.fail_services.add("music_assistant.play_media")
     r = await call("home_music_play", {"query": "Daft Punk"})
-    assert r["ok"] and "rezervă" in r["backend"]
+    assert r["ok"] and r["backend"] == "Google Assistant"
     assert h.calls[-1] == {"service": "google_assistant_sdk.send_text_command", "data": {"command": "play Daft Punk on Sergiu speaker"}}
 
 
@@ -64,8 +68,8 @@ async def test_lights_scene_ac(fresh_env, sims):
 
 def test_sun_times_are_plausible(fresh_env):
     from datetime import date
-    sr = routines.sun_time(date(2026, 12, 21))
-    ss = routines.sun_time(date(2026, 12, 21), "sunset")
+    sr = house.sun_time(date(2026, 12, 21))
+    ss = house.sun_time(date(2026, 12, 21), "sunset")
     assert "07:40" <= sr.strftime("%H:%M") <= "08:05"
     assert "16:20" <= ss.strftime("%H:%M") <= "16:45"
 
@@ -105,7 +109,7 @@ async def test_transit_next_and_leave_by(fresh_env, tmp_path):
     assert r["walk_min"] > 20 and not r["walk_better"]
     lb = await call("transit_leave_by", {"destination": "sala", "arrive_by": "18:00", "create_commitment": True})
     # walking (~32 min) lets him leave later than the 17:20 bus, so walking wins
-    assert lb["leave"] == "17:28" and lb["walk"] and lb["commitment_id"]
+    assert lb["leave"] == "17:28" and lb["walk"] and lb["plan_id"]
 
 
 def test_old_chronos_env_names_are_understood(tmp_path):
@@ -133,3 +137,38 @@ async def test_wled_group_survives_one_offline_strip():
     g = wled.WLEDGroup([])
     g.strips = [Down(), Ok()]
     assert (await g.set(on=True)) == {"on": True}
+
+
+async def test_lights_color_drops_effect_and_palette(fresh_env, sims):
+    w, _ = sims
+    w.fx, w.pal = 65, 13  # an effect with a palette running: a bare colour change used to be invisible
+    r = await call("home_lights", {"color": "roșu"})
+    assert r["ok"] and w.fx == 0 and w.pal == 0 and list(w.rgb) == [255, 0, 0] and w.on
+
+
+async def test_lights_effects_by_name_and_moods(fresh_env, sims):
+    w, _ = sims
+    r = await call("home_lights", {"effect": "pacifica", "palette": "ocean", "brightness": 50})
+    assert r["ok"] and wled.SIM_EFFECTS[w.fx] == "Pacifica" and wled.SIM_PALETTES[w.pal] == "Ocean"
+    assert w.sx == 60  # slow by default
+    assert "Pacifica" in r["message"]
+    r = await call("home_lights_mood", {"mood": "pădure"})
+    assert r["ok"] and wled.SIM_EFFECTS[w.fx] == "Lake"
+    r = await call("home_lights", {"effect": "nu-exista"})
+    assert not r["ok"]
+    opts = await call("home_lights_options", {})
+    assert "Strobe" in opts["harsh"] and "Colorwaves" in opts["smooth"]
+
+
+async def test_music_picks_a_backend_that_exists(fresh_env, sims):
+    from app.integrations import music
+    _, h = sims
+    music._caps = None
+
+    async def only_ga():
+        return {"google_assistant_sdk": ["send_text_command"], "media_player": ["volume_set"]}
+    h.services = only_ga
+    r = await music.play("lofi")
+    assert r["ok"] and r["backend"] == "Google Assistant"
+    assert h.calls[-1]["service"] == "google_assistant_sdk.send_text_command"
+    music._caps = None

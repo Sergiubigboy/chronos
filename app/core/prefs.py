@@ -2,6 +2,7 @@
 Settings screen (toggles, steppers) and by talking to the assistant. Defaults come from .env."""
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from app.core.config import get_settings
@@ -10,22 +11,39 @@ from app.core.db import get_db
 # key: (type, label, group, help, extra)
 SCHEMA: dict[str, dict] = {
     # negotiation
-    "postpone_tokens_per_day": {"type": "int", "min": 0, "max": 10, "group": "Negociere", "label": "Jetoane de amânare pe zi"},
-    "emergency_switches_per_month": {"type": "int", "min": 0, "max": 10, "group": "Negociere", "label": "Ieșiri de urgență pe lună"},
-    "escalation_minutes": {"type": "ladder", "group": "Negociere", "label": "Pașii de insistență (minute)",
+    "postpone_tokens_per_day": {"type": "int", "min": 0, "max": 10, "group": "Cât insistă", "label": "Jetoane de amânare pe zi"},
+    "emergency_switches_per_month": {"type": "int", "min": 0, "max": 10, "group": "Cât insistă", "label": "Ieșiri de urgență pe lună"},
+    "escalation_minutes": {"type": "ladder", "group": "Cât insistă", "label": "Pașii de insistență (minute)",
                            "help": "Telegram, voce, LED-uri, insistență, ratat"},
-    "ladder_voice": {"type": "bool", "group": "Negociere", "label": "Pasul cu vocea de pe birou"},
-    "ladder_led": {"type": "bool", "group": "Negociere", "label": "Pasul cu LED-uri pulsate"},
-    "tone": {"type": "choice", "choices": ["auto", "gentle", "normal", "firm"], "group": "Negociere", "label": "Tonul",
+    "ladder_voice": {"type": "bool", "group": "Cât insistă", "label": "Pasul cu vocea de pe birou"},
+    "ladder_led": {"type": "bool", "group": "Cât insistă", "label": "Pasul cu LED-uri pulsate"},
+    "tone": {"type": "choice", "choices": ["auto", "gentle", "normal", "firm"], "group": "Cât insistă", "label": "Tonul",
              "help": "auto = blând la început, mai ferm când merge bine"},
-    "referee_enabled": {"type": "bool", "group": "Negociere", "label": "Arbitru: un prieten primește raportul săptămânal"},
+    "referee_enabled": {"type": "bool", "group": "Cât insistă", "label": "Arbitru: un prieten primește raportul săptămânal"},
+    # plans
+    "flex_checkpoints": {"type": "times", "group": "Planuri", "label": "Când îți amintesc de planurile fără oră",
+                         "help": "orele, separate prin virgulă; ultima e ultimul apel"},
+    "day_end": {"type": "time", "group": "Planuri", "label": "Când se încheie ziua", "help": "ce nu e făcut până atunci rămâne ratat"},
+    "learn_habits": {"type": "bool", "group": "Planuri", "label": "Kairo învață singur obiceiurile",
+                     "help": "din ce faci și ce scrii în jurnal; obiceiurile învățate sunt blânde"},
+    "learn_min_days": {"type": "int", "min": 2, "max": 10, "group": "Planuri", "label": "Din câte zile devine obicei",
+                       "help": "zile diferite în ultimele 3 săptămâni"},
+    # voice
+    "voice_idle_end_s": {"type": "int", "min": 3, "max": 60, "group": "Voce", "label": "Închide singur după (secunde de liniște)"},
+    # dev mode
+    "dev_auto_apply": {"type": "bool", "group": "Schimbări în cod", "label": "Aplică singur schimbările dacă testele trec",
+                       "help": "altfel îți cere „da” pentru fiecare; oricum se pot anula"},
+    "auto_update": {"type": "bool", "group": "Schimbări în cod", "label": "Se actualizează singur de pe GitHub",
+                    "help": "verifică din când în când, reconstruiește site-ul și repornește; revine dacă nu pornește"},
+    "update_check_min": {"type": "int", "min": 5, "max": 720, "group": "Schimbări în cod", "label": "Verifică actualizări la (minute)"},
+    "dev_auto_push": {"type": "bool", "group": "Schimbări în cod", "label": "Salvează pe GitHub după fiecare schimbare"},
     # rituals
     "ritual_morning": {"type": "bool", "group": "Ritualuri", "label": "Briefing de dimineață"},
     "ritual_evening": {"type": "bool", "group": "Ritualuri", "label": "Planificarea de seară"},
     "ritual_weekly": {"type": "bool", "group": "Ritualuri", "label": "Raportul săptămânal"},
     "ritual_money": {"type": "bool", "group": "Ritualuri", "label": "Rapoartele de bani (săptămânal, lunar)"},
     # food
-    "meals_enabled": {"type": "bool", "group": "Mâncare", "label": "Mesele ca angajamente zilnice"},
+    "meals_enabled": {"type": "bool", "group": "Mâncare", "label": "Mesele ca obiceiuri zilnice"},
     "meals_importance": {"type": "choice", "choices": ["1", "2", "3"], "group": "Mâncare", "label": "Cât insistă la mese",
                          "help": "1 = doar mesaj, 2 = normal, 3 = important"},
     "kcal_target": {"type": "int", "min": 1200, "max": 5000, "step": 100, "group": "Mâncare", "label": "Ținta de calorii"},
@@ -43,7 +61,8 @@ def _defaults() -> dict[str, Any]:
     return {
         "postpone_tokens_per_day": s.postpone_tokens_per_day, "emergency_switches_per_month": s.emergency_switches_per_month,
         "escalation_minutes": s.escalation_minutes, "ladder_voice": True, "ladder_led": True, "tone": "auto",
-        "referee_enabled": False, "ritual_morning": True, "ritual_evening": True, "ritual_weekly": True,
+        "referee_enabled": False, "flex_checkpoints": "12:00,17:00,20:30", "day_end": "23:30",
+        "learn_habits": True, "learn_min_days": 3, "voice_idle_end_s": 8, "dev_auto_apply": True, "dev_auto_push": True, "auto_update": True, "update_check_min": 15, "ritual_morning": True, "ritual_evening": True, "ritual_weekly": True,
         "ritual_money": True, "meals_enabled": False, "meals_importance": "2", "kcal_target": s.kcal_target,
         "proactive_max_per_day": s.proactive_max_per_day, "voice_daily_cost_limit_usd": s.voice_daily_cost_limit_usd,
         "tts_daily_cost_limit_usd": s.tts_daily_cost_limit_usd, "assistant_name": s.assistant_name,
@@ -80,6 +99,17 @@ def coerce(key: str, value: Any) -> Any:
         if len(parts) != 5 or parts != sorted(parts) or parts[0] != 0:
             raise ValueError("Pașii: 5 numere crescătoare, primul 0 (ex. 0,10,20,30,45)")
         return ",".join(map(str, parts))
+    if t == "time":
+        v = str(value).strip()
+        datetime.strptime(v, "%H:%M")
+        return v
+    if t == "times":
+        parts = sorted(x.strip() for x in str(value).split(",") if x.strip())
+        for x in parts:
+            datetime.strptime(x, "%H:%M")
+        if not 1 <= len(parts) <= 6:
+            raise ValueError("Între 1 și 6 ore, ex. 12:00,17:00,20:30")
+        return ",".join(parts)
     return str(value).strip()[:40]
 
 

@@ -29,7 +29,7 @@ def photos_dir() -> Path:
 @tool("journal_add", "Adaugă o intrare în jurnal (o zi poate avea mai multe).",
       {"text": {"type": "string"}, "day": {"type": "string", "description": "YYYY-MM-DD; implicit ziua logică curentă (ziua se termină la 05:00)"}},
       required=["text"], fast=True)
-def add_entry(text: str, day: str | None = None, ctx: ToolContext | None = None) -> dict:
+async def add_entry(text: str, day: str | None = None, ctx: ToolContext | None = None) -> dict:
     text = (text or "").strip()
     if not text:
         raise ToolError("Intrarea e goală.")
@@ -40,7 +40,17 @@ def add_entry(text: str, day: str | None = None, ctx: ToolContext | None = None)
                                         "source": ctx.channel if ctx else "web"})
     export_day(d)
     n = db.scalar("SELECT COUNT(*) FROM journal_entries WHERE day = ? AND kind = 'entry'", (d,))
-    return {"message": f"Am scris în jurnal ({n} {'intrare' if n == 1 else 'intrări'} pe {d}).", "id": eid, "day": d}
+    out = {"message": f"Am scris în jurnal ({n} {'intrare' if n == 1 else 'intrări'} pe {d}).", "id": eid, "day": d}
+    if not ctx or ctx.channel not in ("agent", "migration"):
+        # Kairo reads it and fills in what it can (things done, promises for the next days)
+        from app.agent import observe
+        from app.agent.brain import brain
+        if brain.backend is None:
+            out["noted"] = await observe.journal_entry(text, d)
+        else:
+            observe.schedule(text, d)
+            out["noted"] = "Kairo citește și notează ce reiese."
+    return out
 
 
 @tool("journal_edit", "Modifică textul unei intrări.", {"id": {"type": "integer"}, "text": {"type": "string"}},

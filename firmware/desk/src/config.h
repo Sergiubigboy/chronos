@@ -28,9 +28,9 @@
 #define PIN_SLIDER      1   // B10K slide pot module, OTA pin; VCC to 3V3
 #define SLIDER_INVERT   0
 
-// LEDs: SK6812 RGBW through a 74AHCT125
+// LEDs: SK6812 RGBW through a 74AHCT125, powered from the separate 5 V supply (2 A fuse, common GND)
 #define PIN_LEDS        2
-#define LED_COUNT      16   // how many LEDs you have
+#define LED_COUNT      20   // how many LEDs you have (about 20 on the desk)
 #define LED_MAX_BRIGHT 90   // 0-255 cap, keeps the 5 V supply happy
 
 // LD2410C presence sensor (256000 baud UART)

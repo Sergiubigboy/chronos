@@ -236,12 +236,13 @@ class Brain:
         return self._backend
 
     async def handle(self, text: str, channel: str = "web", images: list[tuple[bytes, str]] | None = None,
-                     log_user: bool = True) -> Reply:
+                     log_user: bool = True, log_reply: bool = True) -> Reply:
         text = (text or "").strip()
         if log_user:
             log_message("user", channel, text or "[poză]", {"images": len(images)} if images else None)
         reply = await self._handle(text, channel, images)
-        log_message("assistant", channel, reply.text, {"via": reply.via, "buttons": reply.buttons} if reply.buttons else {"via": reply.via})
+        if log_reply:
+            log_message("assistant", channel, reply.text, {"via": reply.via, "buttons": reply.buttons} if reply.buttons else {"via": reply.via})
         if reply.via == "claude":
             mark_seen()
         return reply

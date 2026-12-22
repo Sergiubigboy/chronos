@@ -52,7 +52,6 @@ class TransitionError(ToolError):
     pass
 
 
-SHORT_DAYS = ["lu", "ma", "mi", "jo", "vi", "sâ", "du"]
 
 
 def _now() -> datetime:
@@ -116,7 +115,8 @@ def describe_repeat(r: str | None) -> str:
     if r == "weekend":
         return "în weekend"
     if r.startswith("weekly:"):
-        return ", ".join(SHORT_DAYS[WEEKDAYS.index(x)] for x in r[7:].split(",") if x in WEEKDAYS)
+        names = [DAY_NAMES[WEEKDAYS.index(x)] for x in r[7:].split(",") if x in WEEKDAYS]
+        return f"în fiecare {names[0]}" if len(names) == 1 else " și ".join(filter(None, [", ".join(names[:-1]), names[-1] if names else ""]))
     if r.startswith("every:"):
         return f"la {r[6:-1]} zile"
     return r
@@ -235,6 +235,7 @@ def _out(p: dict) -> dict:
     steps = json.loads(p["actions_json"]) if p.get("actions_json") else None
     o["actions"] = house.summary(steps) if steps else ""
     o["actions_at"] = p.get("actions_at")
+    o["free_move"] = _free_to_move(p)
     o["time"] = p["at"][11:16] if p["at"] else None
     o["until_time"] = p["until"][11:16] if p["until"] else None
     return o
@@ -408,7 +409,7 @@ def postpone(until: str, id: int | None = None, title: str | None = None, reason
         raise TransitionError("E deja pe ziua asta, oricând. Spune-mi o oră sau o altă zi.")
     left = tokens_left()
     if left <= 0:
-        raise TransitionError(f"Nu mai ai jetoane de amânare azi ({prefs.get('postpone_tokens_per_day')}/zi). "
+        raise TransitionError(f"Nu mai ai amânări azi ({prefs.get('postpone_tokens_per_day')} pe zi). "
                               f"„{p['title']}” rămâne. Îl poți face acum sau, dacă e o urgență reală, "
                               f"folosi ieșirea de urgență (mai ai {emergency_left()} luna asta).")
     if p["until"] and p["at"] and at and not win:
@@ -416,7 +417,7 @@ def postpone(until: str, id: int | None = None, title: str | None = None, reason
     twin = _twin(p, d)
     _event(p["id"], "postponed", f"to={_iso(at) or d.isoformat()};reason={reason}")
     left -= 1
-    tail = f" Îți mai rămâne {left} {'jeton' if left == 1 else 'jetoane'} azi."
+    tail = (f" Mai ai {left} {'amânare' if left == 1 else 'amânări'} azi." if left else " A fost ultima amânare pe azi.")
     if twin:  # a daily habit moved to tomorrow meets tomorrow's own occurrence: one is enough
         if at:
             _reschedule(twin, d, at, win)
@@ -467,14 +468,40 @@ def cancel(reason: str, id: int | None = None, title: str | None = None, emergen
         _event(p["id"], "cancel_reason", reason)
         return {"message": f"Am scos „{p['title']}” din plan."}
     if not emergency:
-        raise TransitionError(f"„{p['title']}” e prea aproape ca să renunți pur și simplu. Îl poți amâna cu un jeton "
-                              f"(mai ai {tokens_left()}) sau folosi ieșirea de urgență (mai ai {emergency_left()} luna asta).")
+        raise TransitionError(f"„{p['title']}” e prea aproape ca să renunți pur și simplu. Îl poți amâna "
+                              f"(mai ai {tokens_left()} azi) sau folosi ieșirea de urgență (mai ai {emergency_left()} luna asta).")
     if emergency_left() <= 0:
         raise TransitionError("Ai folosit toate ieșirile de urgență luna asta.")
     _event(p["id"], "emergency", reason)
     _move(p, "cancelled")
     return {"message": f"Urgență folosită pentru „{p['title']}” ({reason}). Apare în raportul săptămânal. "
                        f"Mai ai {emergency_left()} luna asta."}
+
+
+@tool("plans_reopen", "Redeschide un plan de azi bifat, sărit sau anulat din greșeală („nu l-am făcut de fapt”).",
+      {"id": {"type": "integer"}}, required=["id"])
+def reopen(id: int) -> dict:
+    p = _get(id)
+    if p["state"] not in ("done", "skipped", "cancelled"):
+        raise TransitionError(f"„{p['title']}” e {label_state(p['state'])}, n-am ce să redeschid.")
+    if p["day"] < clock.today().isoformat():
+        raise TransitionError("E dintr-o zi care a trecut; rămâne cum e.")
+    db = get_db()
+    emergency = db.one("SELECT id FROM plan_events WHERE plan_id = ? AND event = 'emergency'", (id,))
+    if emergency:
+        raise TransitionError("Ai renunțat la el prin ieșirea de urgență. Spune-mi din nou ce vrei să faci și îl pun la loc.")
+    at = _dt(p["at"])
+    back = {**p, "state": "planned", "closed_at": None, "escalation_step": 0}
+    with db.tx():
+        db.run("DELETE FROM moments WHERE plan_id = ? AND source = 'plan'", (id,))
+        db.update("plans", id, {"state": "planned", "closed_at": None, "escalation_step": 0,
+                                "next_action_at": _iso(max(_first_action_at(back) or _now(), _now() + timedelta(minutes=10)))
+                                if p["mine"] else None})
+        _event(id, "reopened", p["state"])
+    from app.core.events import bus
+    bus.publish("plan", {"id": id, "state": "planned"})
+    return {"message": f"„{p['title']}” e din nou deschis" + (f", {when_text(date.fromisoformat(p['day']), at)}." if at and at > _now() else "."),
+            "id": id}
 
 
 @tool("plans_update", "Schimbă titlul, notițele, importanța sau dovada unui plan (nu ora: pentru oră, amânare sau mutare).",
@@ -495,14 +522,19 @@ def update(id: int, title: str | None = None, notes: str | None = None, importan
     return {"message": "Am modificat planul."}
 
 
+def _free_to_move(p: dict) -> bool:
+    """More than an hour before it starts, changing the hour is planning, not postponing."""
+    start = _dt(p["at"]) or datetime.combine(date.fromisoformat(p["day"]), checkpoints()[0] if checkpoints() else time(12))
+    return p["state"] == "planned" and start - _now() >= timedelta(hours=1)
+
+
 @tool("plans_move", "Mută un plan care încă n-a început (la peste o oră), fără jeton.",
       {"id": {"type": "integer"}, "when": {"type": "string"}}, required=["id", "when"])
 def move(id: int, when: str) -> dict:
     p = _get(id)
     if p["state"] != "planned":
         raise TransitionError("Se poate muta liber doar înainte să înceapă. Acum folosește amânarea.")
-    start = _dt(p["at"]) or datetime.combine(date.fromisoformat(p["day"]), checkpoints()[0] if checkpoints() else time(12))
-    if start - _now() < timedelta(hours=1):
+    if not _free_to_move(p):
         raise TransitionError("Începe în mai puțin de o oră; folosește amânarea.")
     d, at, win = parse_when(when)
     if (at and at <= _now()) or d < clock.today():

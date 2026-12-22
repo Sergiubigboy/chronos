@@ -11,7 +11,7 @@ from app.core.db import get_db
 # key: (type, label, group, help, extra)
 SCHEMA: dict[str, dict] = {
     # negotiation
-    "postpone_tokens_per_day": {"type": "int", "min": 0, "max": 10, "group": "Cât insistă", "label": "Jetoane de amânare pe zi"},
+    "postpone_tokens_per_day": {"type": "int", "min": 0, "max": 10, "group": "Cât insistă", "label": "Amânări pe zi"},
     "emergency_switches_per_month": {"type": "int", "min": 0, "max": 10, "group": "Cât insistă", "label": "Ieșiri de urgență pe lună"},
     "escalation_minutes": {"type": "ladder", "group": "Cât insistă", "label": "Pașii de insistență (minute)",
                            "help": "Telegram, voce, LED-uri, insistență, ratat"},

@@ -63,7 +63,7 @@ async def test_negotiation_tokens_are_enforced_in_code(fresh_env):
     r2 = await call("plans_postpone", {"title": "Sală", "until": "18:00"})
     assert r2["ok"] and r2["tokens_left"] == 0
     r3 = await call("plans_postpone", {"title": "Email", "until": "+10m"})
-    assert not r3["ok"] and "jetoane" in r3["message"]
+    assert not r3["ok"] and "amânări" in r3["message"]
     r4 = await call("plans_cancel", {"title": "Email", "reason": "nu am chef"})
     assert not r4["ok"]
     r5 = await call("plans_cancel", {"title": "Email", "reason": "spital", "emergency": True})

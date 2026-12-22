@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useData, useLive } from "../lib/live";
-import { Plan } from "./Today";
+import type { Plan } from "../components/Plan";
 import { Money } from "./Money";
 import { Journal } from "./Journal";
 import { You } from "./You";
@@ -84,6 +84,7 @@ export function Desk() {
   useEffect(() => {
     document.title = "Kairo · birou";
     document.body.classList.add("kiosk");
+    document.documentElement.dataset.theme = "dark";
     api.get<{ messages: Msg[] }>("/api/chat/history").then((r) => setLines(r.messages.map(lineFromMsg))).catch(() => {});
     api.get<{ focus: boolean; timer_end: string | null; present: boolean | null }>("/api/desk/state")
       .then((s) => { setAsleep(s.focus); setTimer(s.timer_end); setAway(s.present === false); if (s.focus) setVoice("sleep"); }).catch(() => {});
@@ -161,7 +162,7 @@ export function Desk() {
     </div>
   );
 
-  const other = page === "bani" ? <Money /> : page === "jurnal" ? <Journal /> : page === "tu" ? <You /> : null;
+  const other = page === "bani" ? <Money /> : page === "jurnal" ? <Journal day={null} /> : page === "tu" ? <You /> : null;
   const win = WINDOWS.findIndex(([k]) => k === page);
 
   return (

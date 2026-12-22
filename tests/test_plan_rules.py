@@ -183,3 +183,22 @@ async def test_quiet_at_night(fresh_env):
     at(12)
     assert not _notification(1, "x", None, "habit")["silent"]
     assert ToolContext(channel="web").channel == "web"
+
+
+async def test_a_wrong_tick_can_be_taken_back(fresh_env):
+    at(10)
+    r = await call("plans_add", {"title": "Sun la notar", "when": "18:00"})
+    await call("plans_done", {"id": r["id"]})
+    assert fresh_env.scalar("SELECT COUNT(*) FROM moments") == 1
+    out = await call("plans_reopen", {"id": r["id"]})
+    p = pl._get(r["id"])
+    assert out["ok"] and p["state"] == "planned" and p["next_action_at"] == "2026-12-17T18:00:00" and p["closed_at"] is None
+    assert fresh_env.scalar("SELECT COUNT(*) FROM moments") == 0
+    assert not (await call("plans_reopen", {"id": r["id"]}))["ok"]
+
+
+async def test_an_emergency_exit_cannot_be_reopened(fresh_env):
+    at(17)
+    r = await call("plans_add", {"title": "Sună la bancă", "when": "18:00"})
+    await call("plans_cancel", {"id": r["id"], "reason": "accident", "emergency": True})
+    assert not (await call("plans_reopen", {"id": r["id"]}))["ok"]

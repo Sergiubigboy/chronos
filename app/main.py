@@ -16,6 +16,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from app.core import clock, prefs
 from app.core import tools as toolreg
+from app.core.tools import ToolError
 from app.core.config import ROOT, VERSION, get_settings
 from app.core.db import get_db
 from app.core.events import bus
@@ -158,6 +159,12 @@ async def health():
     return {"ok": True, "name": prefs.get("assistant_name"), "time": clock.iso(clock.now()), "version": VERSION}
 
 
+@app.exception_handler(ToolError)
+async def tool_error(_: Request, e: ToolError):
+    """What a tool refuses is something to tell him, not a crash."""
+    return JSONResponse({"detail": str(e)}, 400)
+
+
 # ── tools (every UI action goes through here) ───────────────────────
 
 @app.get("/api/tools")
@@ -208,7 +215,7 @@ async def today():
     return {
         "now": clock.iso(now), "name": prefs.get("assistant_name"),
         "next": nxt, "day": day, "tomorrow": [p for p in tomorrow["items"] if p["mine"] or p["actions"]],
-        "tokens_left": pl.tokens_left(), "tone": pl.tone(), "learned": learned,
+        "tokens_left": pl.tokens_left(), "emergency_left": pl.emergency_left(), "tone": pl.tone(), "learned": learned,
         "money": {"today_out": s_today["out_minor"], "today_in": s_today["in_minor"], "month_out": s_month["out_minor"],
                   "month_in": s_month["in_minor"], "total": s_month["total_minor"], "goal": s_month["goal"]},
         "food": meals.today_kcal(), "bus": bus_info, "away": pl.is_away(now.date()), "recent": recent(3),
@@ -232,7 +239,6 @@ async def finance_overview(period: str = "month"):
 
 @app.get("/api/finance/project/{slug}")
 async def finance_project(slug: str):
-    from app.core.tools import ToolError
     from app.modules import finance
     try:
         return finance.project_detail(slug)
@@ -256,7 +262,7 @@ def _require_journal(request: Request):
 async def journal_days(request: Request, before: str | None = None):
     _require_journal(request)
     from app.modules import journal
-    return {**journal.list_days(40, before), "stats": journal.stats(), "on_this_day": journal.on_this_day()}
+    return {**journal.list_days(40, before), "today": clock.logical_day().isoformat(), "stats": journal.stats(), "on_this_day": journal.on_this_day()}
 
 
 @app.get("/api/journal/day/{day}")
@@ -322,6 +328,12 @@ async def you():
     return {"habits": habits, "stats": pl.stats(7), "patterns": pl.patterns(), "tone": pl.tone(),
             "month": month, "weeks": weeks, "body": {**health.overview(), "food": meals.today()}, "facts": facts,
             "away": pl.is_away(t), "tokens_left": pl.tokens_left(), "emergency_left": pl.emergency_left()}
+
+
+@app.get("/api/weather")
+async def weather_now():
+    from app.integrations import weather
+    return await weather.current()
 
 
 @app.get("/api/home")
@@ -410,7 +422,6 @@ async def backup_now():
 @app.api_route("/confirm/{token}", methods=["GET", "POST"])
 async def confirm(token: str):
     from app.core.notify import send
-    from app.core.tools import ToolError
     from app.modules.plans import confirm_token
     try:
         r = confirm_token(token)
@@ -556,6 +567,8 @@ async def spa(path: str):
     if path and WEB_DIST.resolve() in f.parents and f.is_file():
         headers = {"Cache-Control": "public, max-age=31536000, immutable"} if path.startswith("assets/") else {}
         return FileResponse(f, headers=headers)
+    if path.startswith(("assets/", "icons/", "api/")):  # an old page asking for a file of an old build
+        raise HTTPException(404)
     index = WEB_DIST / "index.html"
     if index.exists():
         return FileResponse(index, headers={"Cache-Control": "no-cache"})

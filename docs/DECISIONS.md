@@ -96,3 +96,13 @@ Assumptions taken while building without asking (BRIEF rule 2). Newest at the bo
     branch, fast-forwards (or merges its own unpushed dev commits), reinstalls if `pyproject.toml` changed, rebuilds
     the site, restarts, and rolls back if the start fails. It never updates over files edited by hand. Dev changes run
     one at a time; a change whose tests fail is retried on top of newer code (`dev_retry`).
+35. **v3: the day as light** (22 Dec, Sergiu asked for the new model's own view of everything). New look in `DESIGN.md`;
+    the numbered sections, mono labels and the day rail are gone. Pages and the "you talk, Kairo fills in" model stay.
+36. **Everything filled in by Kairo is correctable by hand**, from the row itself: movements, balances, transfers, stock, debts,
+    plans, habits, journal entries. Reversible actions offer *Anulează* in the toast instead of asking first.
+37. **A promise can be reopened the same day** (`plans_reopen`), except after an emergency exit. Moving a plan that is more
+    than an hour away is free; later than that it costs a postponement.
+38. **Spoken turns are messages.** What was said by voice is kept in the same conversation, and an answer that arrives after
+    you hung up is sent to you instead of being lost.
+39. **The conversation sits beside the page** on wide screens, and over it on the phone.
+40. **The journal is not shown on `/birou`**: the big screen faces the room and there is nothing there to type a PIN with.

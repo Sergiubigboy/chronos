@@ -63,12 +63,18 @@ def recall(query: str = "", topic: str | None = None) -> dict:
     return {"facts": out, "message": "\n".join(f"[{r['topic']}] {r['text']}" for r in out) or "Nu am nimic despre asta."}
 
 
-@tool("memory_forget", "Uită un fapt (după text).", {"text": {"type": "string"}}, required=["text"])
-def forget(text: str) -> dict:
+@tool("memory_forget", "Uită un fapt (după text sau id).", {"text": {"type": "string"}, "id": {"type": "integer"}})
+def forget(text: str = "", id: int | None = None) -> dict:
     db = get_db()
-    rows = db.all("SELECT * FROM facts WHERE text LIKE ?", (f"%{text}%",))
+    text = text.strip()
+    if id is not None:
+        rows = db.all("SELECT * FROM facts WHERE id = ?", (id,))
+    else:
+        rows = db.all("SELECT * FROM facts WHERE plain(text) LIKE '%' || plain(?) || '%'", (text,)) if text else []
     if not rows:
         raise ToolError("Nu găsesc asta în memorie.")
+    if len(rows) > 1 and not all(r["text"] == rows[0]["text"] for r in rows):  # "uită de sală" must not wipe half the memory
+        raise ToolError("Se potrivesc mai multe. Care? " + "; ".join(f"#{r['id']} {r['text'][:80]}" for r in rows[:6]))
     for r in rows:
         db.run("DELETE FROM facts WHERE id = ?", (r["id"],))
         f = _topic_file(r["topic"])

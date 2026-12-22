@@ -78,7 +78,7 @@ async def evening_planning() -> str:
         if missed:
             text += f" Am rămas cu „{missed[0]}” nefăcut – ce s-a întâmplat?"
         text += " Și ce vrei să faci mâine?"
-    db.kv_set("evening.awaiting", t.isoformat())
+    db.kv_set("evening.awaiting", clock.logical_day().isoformat())
     send(text, kind="evening")
     return text
 
@@ -114,8 +114,10 @@ async def money_report(period: str) -> str:
 
 async def nightly() -> None:
     """Conversation summary of yesterday into the vault, habits learned from the last weeks, daily backup."""
-    from app.modules import memory
-    from app.modules import plans
+    from app.integrations import fx
+    from app.modules import memory, plans, transit
+    await fx.refresh()
+    await transit.refresh()
     try:
         plans.learn()
         if clock.today().weekday() == 6:

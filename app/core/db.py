@@ -23,6 +23,8 @@ class Database:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.execute("PRAGMA busy_timeout=5000")
+        from app.core.when import ascii_
+        self.conn.create_function("plain", 1, ascii_, deterministic=True)  # search "benzina", find "benzină"
         self.lock = threading.RLock()
         self._in_tx = 0
 
@@ -100,10 +102,14 @@ class Database:
             for f in sorted(MIGRATIONS_DIR.glob("*.sql")):
                 if f.name in done:
                     continue
-                self.conn.executescript("BEGIN;\n" + f.read_text(encoding="utf-8") + "\nCOMMIT;")
-                self.conn.execute(
-                    "INSERT INTO schema_version VALUES (?, datetime('now'))", (f.name,)
-                )
+                # the version row is part of the same transaction: a file is applied and recorded, or neither
+                try:
+                    self.conn.executescript("BEGIN;\n" + f.read_text(encoding="utf-8") +
+                                            f"\nINSERT INTO schema_version VALUES ('{f.name}', datetime('now'));\nCOMMIT;")
+                except sqlite3.Error:
+                    if self.conn.in_transaction:
+                        self.conn.execute("ROLLBACK")
+                    raise
                 applied.append(f.name)
             return applied
 

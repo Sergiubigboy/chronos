@@ -158,6 +158,14 @@ class SimWLED:
     async def lists(self) -> dict:
         return {"effects": SIM_EFFECTS, "palettes": SIM_PALETTES}
 
+    async def snapshot(self) -> dict:
+        return {k: getattr(self, k) for k in ("on", "bri", "rgb", "fx", "pal", "sx", "ix")}
+
+    async def restore(self, snap: dict) -> None:
+        for k, v in snap.items():
+            setattr(self, k, v)
+        self.history.append({**snap, "restore": True})
+
     async def raw(self, payload: dict) -> dict:
         self.history.append({"raw": payload})
         if "on" in payload:
@@ -204,6 +212,19 @@ class WLED:
             r = await c.post(f"{self.url}/json/state", json=payload)
             r.raise_for_status()
         return await self.state()
+
+    async def snapshot(self) -> dict:
+        """The whole look of this strip, every segment, in a form WLED takes back."""
+        async with httpx.AsyncClient(timeout=4) as c:
+            r = await c.get(f"{self.url}/json/state")
+            r.raise_for_status()
+        s = r.json()
+        keep = ("id", "on", "bri", "col", "fx", "sx", "ix", "pal", "c1", "c2", "c3", "o1", "o2", "o3")
+        return {"on": s.get("on"), "bri": s.get("bri"), "seg": [{k: g[k] for k in keep if k in g} for g in s.get("seg") or []]}
+
+    async def restore(self, snap: dict) -> None:
+        async with httpx.AsyncClient(timeout=4) as c:
+            (await c.post(f"{self.url}/json/state", json={**snap, "tt": 5})).raise_for_status()
 
     async def lists(self) -> dict:
         if self._lists is None:
@@ -254,6 +275,13 @@ class WLEDGroup:
     async def raw(self, payload: dict) -> dict:
         return await self._all("raw", payload)
 
+    async def snapshot(self) -> list[dict | None]:
+        got = await asyncio.gather(*(w.snapshot() for w in self.strips), return_exceptions=True)
+        return [g if isinstance(g, dict) else None for g in got]
+
+    async def restore(self, snap: list[dict | None]) -> None:
+        await asyncio.gather(*(w.restore(s) for w, s in zip(self.strips, snap) if s), return_exceptions=True)
+
     async def lists(self) -> dict:
         for w in self.strips:
             try:
@@ -296,11 +324,13 @@ async def ramp(minutes: float, to_bri: int = 200, rgb="răsărit") -> None:
 
 async def pulse(rgb="portocaliu", times: int = 3, period_s: float = 1.2) -> None:
     w = get_wled()
-    before = await w.state()
-    for _ in range(times):
-        await w.set(on=True, bri=255, rgb=rgb, transition_s=period_s / 2)
-        await asyncio.sleep(0 if getattr(w, "simulated", False) else period_s / 2)
-        await w.set(bri=20, transition_s=period_s / 2)
-        await asyncio.sleep(0 if getattr(w, "simulated", False) else period_s / 2)
-    await w.set(on=before.get("on"), bri=before.get("bri"), rgb=before.get("rgb"), transition_s=0.5,
-                effect=before.get("fx"), palette=before.get("pal"))
+    before = await w.snapshot()
+    pause = 0 if w.simulated else period_s / 2
+    try:
+        for _ in range(times):
+            await w.set(on=True, bri=255, rgb=rgb, transition_s=period_s / 2)
+            await asyncio.sleep(pause)
+            await w.set(bri=20, transition_s=period_s / 2)
+            await asyncio.sleep(pause)
+    finally:
+        await w.restore(before)

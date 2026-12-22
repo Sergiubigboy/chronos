@@ -15,7 +15,7 @@
 #include "config.h"
 #include "fonts_vlw.h"
 
-static const char *FW = "desk-2.0";
+static const char *FW = "desk-2.1";
 
 // ── palette: black, white, one accent. Cheap TN panels turn mid-greys muddy, so there are few of them ──
 static uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) { return lgfx::color565(r, g, b); }
@@ -70,7 +70,8 @@ class MenuLCD : public lgfx::LGFX_Device {
     panel.setBus(&bus);
     auto p = panel.config();
     p.pin_cs = PIN_CS_MENU; p.pin_rst = -1; p.pin_busy = -1;
-    p.panel_width = 240; p.panel_height = 320; p.invert = false;  // native portrait; MENU_ROTATION turns it p.readable = false; p.bus_shared = true;
+    p.panel_width = 240; p.panel_height = 320; p.invert = false;  // native portrait; MENU_ROTATION turns it
+    p.readable = false; p.bus_shared = true;
     panel.config(p);
     auto l = light.config();
     l.pin_bl = PIN_BL_MENU; l.invert = false; l.freq = 12000; l.pwm_channel = 7;
@@ -133,7 +134,8 @@ static uint32_t hereLastSeen = 0, awaySince = 0, lastPresenceTx = 0;
 static uint16_t hereCm = 0;
 static bool screensOn = true;
 static bool asleep = false;               // the latching metal button
-static uint32_t peekUntil = 0;            // asleep, but a press lights the screens for a moment
+static bool sleepBtn = false;             // where that button physically is; Kairo can also be put to sleep from the phone
+static uint32_t peekUntil = 0;            // asleep or away: the screens are lit for a moment
 static float slider = -1;
 
 // ── output ────────────────────────────────────────────────────────
@@ -152,7 +154,7 @@ static void sendHello() {
 // ── buttons ───────────────────────────────────────────────────────
 struct Button {
   uint8_t pin; const char *type; int id;
-  bool down, longSent; uint32_t since, changed;
+  bool down, longSent; uint32_t since, changed;   // longSent also swallows a press that only lit the screens
 };
 static Button buttons[] = {{PIN_BTN1, "btn", 1, false, false, 0, 0}, {PIN_BTN2, "btn", 2, false, false, 0, 0},
                           {PIN_BTN3, "btn", 3, false, false, 0, 0}, {PIN_ENC_SW, "enc_btn", 0, false, false, 0, 0}};
@@ -172,7 +174,7 @@ static void pollButtons() {
     if (pressed != b.down && now - b.changed > 25) {
       b.changed = now;
       b.down = pressed;
-      if (pressed) { b.since = now; b.longSent = false; wake(); }
+      if (pressed) { b.since = now; b.longSent = !screensOn; wake(); }   // in the dark a press only lights the screens
       else if (!b.longSent) sendButton(b, "short");
     }
     if (b.down && !b.longSent && now - b.since > LONG_PRESS_MS) { b.longSent = true; sendButton(b, "long"); }
@@ -197,7 +199,9 @@ static void pollEncoder() {
   interrupts();
   if (!det) return;
   lastEncTx = millis();
+  bool wasDark = !screensOn;
   wake();
+  if (wasDark) return;
   // move the highlight at once (the Pi confirms with the next menu message)
   if (!menuItems.empty()) {
     int n = menuItems.size();
@@ -213,8 +217,9 @@ static void pollEncoder() {
 static uint32_t focusChanged = 0;
 static void pollSleepButton() {
   bool on = digitalRead(PIN_FOCUS) == LOW;
-  if (on != asleep && millis() - focusChanged > 60) {
+  if (on != sleepBtn && millis() - focusChanged > 60) {
     focusChanged = millis();
+    sleepBtn = on;
     asleep = on;                  // dark at once, without waiting for the Pi
     peekUntil = 0;
     if (!on) wake();
@@ -233,7 +238,8 @@ static void pollSlider() {
   if (SLIDER_INVERT) v = 1 - v;
   sliderEma = sliderEma < 0 ? v : sliderEma * 0.8f + v * 0.2f;
   float r = roundf(sliderEma * 50) / 50;  // 2 % steps
-  if (slider < 0 || fabsf(r - slider) >= 0.02f) {
+  // the value must leave its step by a clear margin, or a noisy pot between two steps would keep reporting
+  if (slider < 0 || (fabsf(sliderEma - slider) > 0.016f && r != slider)) {
     bool first = slider < 0;
     slider = r;
     if (!first) {
@@ -275,12 +281,20 @@ static void pollPresence() {
   }
   bool shouldBeOn;
   if (forcedOff) shouldBeOn = false;
-  else if (asleep) shouldBeOn = now < peekUntil;
+  else if (now < peekUntil) shouldBeOn = true;
+  else if (asleep) shouldBeOn = false;
   else shouldBeOn = here || now - awaySince < SCREEN_OFF_S * 1000UL;
   if (shouldBeOn != screensOn) setScreens(shouldBeOn);
 }
 
+// news from Kairo lights the screens without pretending that you are at the desk; asleep, nothing does
+static void lightUp() {
+  if (!asleep) peekUntil = millis() + PEEK_S * 1000UL;
+}
+
+// you touched something
 static void wake() {
+  forcedOff = false;
   if (asleep) { peekUntil = millis() + PEEK_S * 1000UL; return; }
   hereLastSeen = millis();
 }
@@ -681,7 +695,7 @@ static void handle(JsonDocument &d) {
     if (s != voiceState) { voiceState = s; lastFace = 0; }
   } else if (t == "led") {
     String m = d["mode"] | "idle";
-    if (m == "alert") { if (!alertUntil) ledModeAfterAlert = ledMode; alertUntil = millis() + 5000; ledMode = "alert"; wake(); }
+    if (m == "alert") { if (!alertUntil) ledModeAfterAlert = ledMode; alertUntil = millis() + 5000; ledMode = "alert"; lightUp(); }
     else if (alertUntil) ledModeAfterAlert = m;
     else ledMode = m;
   } else if (t == "ring") ringMode = d["mode"] | "off";
@@ -720,7 +734,7 @@ static void handle(JsonDocument &d) {
     toast = d["text"] | "";
     toastUntil = millis() + 3500;
     menuDirty = true;
-    wake();
+    lightUp();
   } else if (t == "screen") {
     forcedOff = !(d["on"] | true);
   } else if (t == "bright") {
@@ -784,7 +798,7 @@ void setup() {
   radar.begin(Serial1, false);
   hereLastSeen = millis();
 
-  asleep = digitalRead(PIN_FOCUS) == LOW;
+  asleep = sleepBtn = digitalRead(PIN_FOCUS) == LOW;
   setScreens(!asleep);
   menuItems.clear();
   sendHello();

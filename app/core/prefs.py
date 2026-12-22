@@ -11,7 +11,7 @@ from app.core.db import get_db
 # key: (type, label, group, help, extra)
 SCHEMA: dict[str, dict] = {
     # negotiation
-    "postpone_tokens_per_day": {"type": "int", "min": 0, "max": 10, "group": "Cât insistă", "label": "Jetoane de amânare pe zi"},
+    "postpone_tokens_per_day": {"type": "int", "min": 0, "max": 10, "group": "Cât insistă", "label": "Amânări pe zi"},
     "emergency_switches_per_month": {"type": "int", "min": 0, "max": 10, "group": "Cât insistă", "label": "Ieșiri de urgență pe lună"},
     "escalation_minutes": {"type": "ladder", "group": "Cât insistă", "label": "Pașii de insistență (minute)",
                            "help": "Telegram, voce, LED-uri, insistență, ratat"},
@@ -70,11 +70,23 @@ def _defaults() -> dict[str, Any]:
 
 
 def all_prefs() -> dict[str, Any]:
-    return {**_defaults(), **(get_db().kv_get("prefs", {}) or {})}
+    vals = {**_defaults(), **(get_db().kv_get("prefs", {}) or {})}
+    for k in ("flex_checkpoints", "day_end"):  # values saved before hours were padded
+        vals[k] = ",".join(sorted(hhmm(x) for x in str(vals[k]).split(",") if x.strip()))
+    return vals
 
 
 def get(key: str) -> Any:
     return all_prefs()[key]
+
+
+def hhmm(value: Any) -> str:
+    """'9:00', '9.00', '9' → '09:00'. Hours are compared as text, so they must be padded."""
+    v = str(value).strip().replace(".", ":")
+    try:
+        return datetime.strptime(v if ":" in v else f"{v}:00", "%H:%M").strftime("%H:%M")
+    except ValueError as e:
+        raise ValueError(f"„{value}” nu e o oră. Scrie de ex. 18:30.") from e
 
 
 def coerce(key: str, value: Any) -> Any:
@@ -100,13 +112,9 @@ def coerce(key: str, value: Any) -> Any:
             raise ValueError("Pașii: 5 numere crescătoare, primul 0 (ex. 0,10,20,30,45)")
         return ",".join(map(str, parts))
     if t == "time":
-        v = str(value).strip()
-        datetime.strptime(v, "%H:%M")
-        return v
+        return hhmm(value)
     if t == "times":
-        parts = sorted(x.strip() for x in str(value).split(",") if x.strip())
-        for x in parts:
-            datetime.strptime(x, "%H:%M")
+        parts = sorted({hhmm(x) for x in str(value).split(",") if x.strip()})
         if not 1 <= len(parts) <= 6:
             raise ValueError("Între 1 și 6 ore, ex. 12:00,17:00,20:30")
         return ",".join(parts)

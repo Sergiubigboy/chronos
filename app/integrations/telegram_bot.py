@@ -4,17 +4,20 @@ so it shares the single brain, memory and plans.  Run: python -m app.integration
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 
 import httpx
-import websockets
 from aiogram import Bot, Dispatcher, F
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, ErrorEvent, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.utils.chat_action import ChatActionSender
 
 from app.core.config import get_settings
+from app.core.tasks import spawn
 from app.integrations.stt import transcribe
+from app.integrations.telegram_text import split, to_html
+from app.voice.core_client import listen_events
 
 log = logging.getLogger("kairo.telegram")
 
@@ -59,7 +62,10 @@ def build(bot: Bot, core: Core) -> Dispatcher:
     owner = F.from_user.id == s.telegram_owner_id
 
     async def reply(m: Message, res: dict) -> None:
-        await m.answer(res.get("text") or "…", reply_markup=keyboard(res.get("buttons")))
+        await deliver(bot, m.chat.id, res.get("text") or "…", res.get("buttons"))
+
+    def typing(m: Message) -> ChatActionSender:
+        return ChatActionSender.typing(bot=bot, chat_id=m.chat.id)  # keeps showing until the answer is ready
 
     @dp.message(Command("start"), owner)
     async def start(m: Message):
@@ -88,29 +94,43 @@ def build(bot: Bot, core: Core) -> Dispatcher:
             await m.answer("Nu pot transcrie vocalele (lipsește cheia OPENAI_API_KEY sau GEMINI_API_KEY). Scrie-mi te rog.")
             return
         await m.answer(f"🎙 {text}")
-        await reply(m, await core.chat(text))
+        async with typing(m):
+            res = await core.chat(text)
+        await reply(m, res)
 
     @dp.message(owner, F.photo)
     async def photo(m: Message):
         f = await bot.download(m.photo[-1])
-        await bot.send_chat_action(m.chat.id, "typing")
-        await reply(m, await core.photo(f.read(), m.caption or ""))
+        async with typing(m):
+            res = await core.photo(f.read(), m.caption or "")
+        await reply(m, res)
 
     @dp.message(owner, F.text)
     async def text(m: Message):
-        await bot.send_chat_action(m.chat.id, "typing")
-        try:
-            await reply(m, await core.chat(m.text))
-        except httpx.HTTPError as e:
-            await m.answer(f"Nucleul nu răspunde ({type(e).__name__}).")
+        async with typing(m):
+            res = await core.chat(m.text)
+        await reply(m, res)
 
     @dp.callback_query(owner)
     async def cb(q: CallbackQuery):
+        await q.answer()  # first, so the button stops spinning while Kairo works
         res = await core.button(q.data or "")
-        await q.answer()
         if q.message:
-            await q.message.edit_reply_markup(reply_markup=None)
-            await q.message.answer(res["text"])
+            try:
+                await q.message.edit_reply_markup(reply_markup=None)
+            except TelegramBadRequest:
+                pass  # pressed twice, or the message is too old to edit
+            await deliver(bot, q.message.chat.id, res["text"])
+
+    @dp.errors()
+    async def failed(event: ErrorEvent) -> bool:
+        log.error("telegram handler failed", exc_info=event.exception)
+        m = event.update.message or (event.update.callback_query and event.update.callback_query.message)
+        if m and m.chat.id == s.telegram_owner_id:
+            down = isinstance(event.exception, httpx.TransportError)
+            await bot.send_message(m.chat.id, "Kairo nu răspunde acum. Încearcă peste un minut." if down
+                                   else f"N-a mers: {type(event.exception).__name__}. Mai încearcă o dată.")
+        return True
 
     @dp.message()
     async def stranger(m: Message):
@@ -119,23 +139,30 @@ def build(bot: Bot, core: Core) -> Dispatcher:
     return dp
 
 
-async def forward_events(bot: Bot) -> None:
-    """Proactive messages from the core (plans, rituals) → Telegram."""
-    s = get_settings()
-    url = s.core_url.replace("http", "ws", 1) + "/api/ws"
-    while True:
+async def deliver(bot: Bot, chat_id: int, text: str, buttons: list[list[dict]] | None = None, silent: bool = False) -> None:
+    """One reply, in as many messages as it takes; the buttons sit under the last one."""
+    parts = split(text) or ["…"]
+    for i, part in enumerate(parts):
+        kw = {"reply_markup": keyboard(buttons) if i == len(parts) - 1 else None, "disable_notification": silent}
         try:
-            async with websockets.connect(url, additional_headers={"x-core-token": s.core_token}) as ws:
-                async for raw in ws:
-                    evt = json.loads(raw)
-                    if evt["type"] == "notify":
-                        d = evt["data"]
-                        await bot.send_message(s.telegram_owner_id, d["text"], reply_markup=keyboard(d.get("buttons")))
-                    elif evt["type"] == "referee" and s.referee_chat_id:
-                        await bot.send_message(s.referee_chat_id, f"Raportul lui {s.owner_name}:\n{evt['data']['text']}")
-        except Exception as e:  # noqa: BLE001
-            log.warning("event stream lost (%s), retrying", e)
-            await asyncio.sleep(5)
+            await bot.send_message(chat_id, to_html(part), parse_mode="HTML", **kw)
+        except TelegramBadRequest:  # formatting Telegram doesn't accept: the words matter more
+            await bot.send_message(chat_id, part, **kw)
+
+
+def forwarder(bot: Bot):
+    """Proactive messages from the core (plans, rituals) → Telegram. Returns the id once it is delivered."""
+    s = get_settings()
+
+    async def on_event(evt: dict) -> int | None:
+        d = evt.get("data") or {}
+        if evt["type"] == "notify":
+            await deliver(bot, s.telegram_owner_id, d["text"], d.get("buttons"), d.get("silent", False))
+            return d.get("id")
+        if evt["type"] == "referee" and s.referee_chat_id:
+            await bot.send_message(s.referee_chat_id, f"Raportul lui {s.owner_name}:\n{d['text']}")
+        return None
+    return on_event
 
 
 async def main() -> None:
@@ -146,7 +173,7 @@ async def main() -> None:
     bot = Bot(s.telegram_bot_token)
     core = Core()
     dp = build(bot, core)
-    asyncio.create_task(forward_events(bot))
+    spawn(listen_events(forwarder(bot), "telegram"))
     await dp.start_polling(bot)
 
 

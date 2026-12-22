@@ -18,8 +18,9 @@ from app.core import clock
 from app.core.config import ROOT, get_settings
 from app.core.db import get_db
 from app.core.notify import send
+from app.core.tasks import spawn
 from app.core.tools import ToolError, tool
-from app.modules.dev import _safe_env, sh
+from app.modules.dev import _safe_env, claude_cli, sh
 
 log = logging.getLogger("kairo.projects")
 KV = "projects.hub"
@@ -72,7 +73,7 @@ class Runner:
                                              "Bash(sudo:*)", "Bash(git push:*)", "Bash(rm -rf /*)"]}}
         (folder / ".claude").mkdir(exist_ok=True)
         (folder / ".claude" / "settings.local.json").write_text(json.dumps(settings))
-        args = ["claude", "-p", prompt, "--output-format", "json", "--permission-mode", "acceptEdits",
+        args = [claude_cli(), "-p", prompt, "--output-format", "json", "--permission-mode", "acceptEdits",
                 "--allowedTools", "Read,Edit,Write,Glob,Grep,Bash,WebSearch,WebFetch",
                 "--append-system-prompt", GUIDE]
         if session:
@@ -122,7 +123,7 @@ async def _work(p: dict, prompt: str) -> None:
 def _start(p: dict, prompt: str) -> None:
     if p["slug"] in _running:
         raise ToolError(f"Lucrez deja la {p['name']}. Îți scriu când termin runda.")
-    _running[p["slug"]] = asyncio.create_task(_work(p, prompt))
+    _running[p["slug"]] = spawn(_work(p, prompt))
 
 
 @tool("project_new", "Hub: pornește un proiect NOU (site, script, aplicație, piesă de cod) pe care Claude Code îl construiește pe Pi, "
@@ -159,6 +160,8 @@ def plist() -> dict:
     ps = sorted(_all().values(), key=lambda p: p.get("created", ""), reverse=True)
     for p in ps:
         p["running"] = p["slug"] in _running
+        if p["status"] in ("working", "queued") and not p["running"]:  # Kairo restarted in the middle of a round
+            p["status"] = "întrerupt"
     return {"projects": [{k: v for k, v in p.items() if k != "session"} for p in ps],
             "message": "; ".join(f"{p['name']} – {p['status']}" for p in ps) or "Niciun proiect încă."}
 

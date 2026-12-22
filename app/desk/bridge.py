@@ -192,7 +192,7 @@ async def amain(sim: bool) -> None:
         threading.Thread(target=link.run, daemon=True).start()
         write = link.write
     bridge = Bridge(core, write)
-    tasks = [asyncio.create_task(listen_events(bridge.from_core)), asyncio.create_task(bridge.clock_loop())]
+    tasks = [asyncio.create_task(listen_events(bridge.from_core, "desk")), asyncio.create_task(bridge.clock_loop())]
     try:
         while True:
             await bridge.from_panel(await inbox.get())

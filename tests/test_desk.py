@@ -132,6 +132,7 @@ async def test_talk_button_goes_to_the_voice_process(client):
 
 async def test_focus_keeps_kairo_quiet(client):
     from app.core.notify import speak
+    bus.clients["voice"] += 1       # as if the voice process were connected
     q = bus.subscribe()
     await client.post("/api/desk/input", json={"t": "focus", "on": True})
     msgs = drain(q)
@@ -146,6 +147,7 @@ async def test_focus_keeps_kairo_quiet(client):
     speak("Hai la sală")
     assert any(e["type"] == "speak" for e in [q.get_nowait() for _ in range(q.qsize())])
     bus.unsubscribe(q)
+    bus.clients["voice"] = 0
 
 
 async def test_desk_sensor_answers_presence_while_fresh(client):

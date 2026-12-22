@@ -116,8 +116,9 @@ class Runner:
                 elif t == "music_cmd":
                     await music.command(s["action"])
                 elif t == "say":
-                    from app.core.notify import speak
-                    speak(s["text"])
+                    from app.core.notify import send, speak
+                    if not speak(s["text"]):
+                        send(s["text"])
                 elif t == "briefing":
                     from app.scheduler.rituals import morning_briefing
                     await morning_briefing(voice=True)

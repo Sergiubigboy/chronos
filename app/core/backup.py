@@ -12,9 +12,19 @@ from app.core.db import get_db
 KEEP = 14
 
 
+def folder(target: Path | None = None) -> Path:
+    s = get_settings()
+    return Path(target or s.backup_dir or (s.data_dir / "backups"))
+
+
+def existing() -> list[Path]:
+    """Backups on disk, oldest first."""
+    return sorted(folder().glob("kairo-*.db"))
+
+
 def run_backup(target: Path | None = None) -> Path:
     s = get_settings()
-    root = Path(target or s.backup_dir or (s.data_dir / "backups"))
+    root = folder(target)
     root.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     out = root / f"kairo-{stamp}.db"

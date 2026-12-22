@@ -1,6 +1,6 @@
 # Progress
 
-Updated: 2026-12-17. Tests: 70 passed (`make test`), ruff clean, web `tsc -b` + `vite build` clean.
+Updated: 2026-12-22. Tests: `pytest -q`, `ruff check .`, `cd web && npm run build`, `node scripts/ui_check.cjs` (browser).
 
 | # | Stage | Status | Notes |
 |---|---|---|---|
@@ -14,12 +14,13 @@ Updated: 2026-12-17. Tests: 70 passed (`make test`), ruff clean, web `tsc -b` + 
 | 7 | Voice | ✅ (simulator) | Wake word (openWakeWord), Gemini Live facade with fast tools + `ask_brain`, fallback STT → brain → TTS, mic muted while speaking, daily cost limits. Gemini Live verified with a real session (tool call + audio); not yet on real mic/speaker |
 | 9 | Project hub | ✅ (fake runner) | New projects built by Claude Code on the Pi, one git repo each, Telegram reports, resume/undo |
 | 10 | v2 redesign | ✅ | Plans/habits/moments replace commitments+routines (migration 002), habits learned from what he does, projects-centric money, pages Azi/Bani/Jurnal/Tu, talk button with auto hang-up. Branch `claude/project-thread-x457qk` |
+| 11 | v3 | ✅ | Full bug pass (45 items in `docs/V3_HANDOFF.md`), new interface (`docs/DESIGN.md`), desk firmware 2.1 |
 | 8 | Dev mode + delivery | ✅ | Worktree branch → Claude Code → tests → approval → merge → restart → health check → rollback (tested with fake ops). systemd units, `deploy/install_pi.sh`, `.env.example`, HANDOFF |
 
 ## Open
 
-- Run the migration on the full data on the Pi, compare the report with the old app.
-- First live run on the Pi: Claude token, Telegram bot, Home Assistant, WLED, speaker, mic.
+- Voice on the Pi: speaker, mic, wake word.
+- See "Next" in `docs/V3_HANDOFF.md`.
 - Train an openWakeWord model for „Kairo” (until then: „hey jarvis”).
 - OpenAI Realtime adapter (setting exists, falls back to the pipeline today).
 - Static demo of the UI: `scripts/build_demo.sh` → `web/dist-demo/`.

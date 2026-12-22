@@ -298,18 +298,31 @@ def start_timer(minutes: int) -> str:
     _save(timer_end=clock.iso(end), timer_total=minutes * 60)
     bus.publish("desk_timer", {"end": clock.iso(end), "minutes": minutes})
     out({"t": "timer", "left": minutes * 60, "total": minutes * 60})
-
-    async def ring() -> None:
-        await asyncio.sleep(minutes * 60)
-        from app.core.notify import send
-        _save(timer_end=None, timer_total=None)
-        bus.publish("desk_timer", {"end": None})
-        out({"t": "timer", "left": 0, "total": 0})
-        out({"t": "led", "mode": "alert"})
-        send(f"Au trecut cele {minutes} minute.", kind="timer", voice=not focus_on())
-
-    _timer = spawn(ring())
+    _timer = spawn(_ring(minutes * 60, minutes))
     return f"Cronometru: {minutes} minute."
+
+
+async def _ring(wait_s: float, minutes: int) -> None:
+    await asyncio.sleep(max(0, wait_s))
+    from app.core.notify import send
+    _save(timer_end=None, timer_total=None)
+    bus.publish("desk_timer", {"end": None})
+    out({"t": "timer", "left": 0, "total": 0})
+    out({"t": "led", "mode": "alert"})
+    send("A trecut minutul." if minutes == 1 else f"Au trecut cele {minutes} minute.", kind="timer", voice=not focus_on())
+
+
+def resume_timer() -> None:
+    """After a restart (Kairo updates itself) a running timer goes on; one that ended meanwhile rings now."""
+    global _timer
+    st = _state()
+    end = st.get("timer_end")
+    if end:
+        left = (datetime.fromisoformat(end) - clock.now()).total_seconds()
+        if left < -3600:
+            _save(timer_end=None, timer_total=None)
+            return
+        _timer = spawn(_ring(left, round((st.get("timer_total") or 60) / 60)))
 
 
 async def _slide_apply(kind: str) -> None:
@@ -405,7 +418,10 @@ async def handle(evt: dict) -> dict:
             elif evt.get("key") is not None:
                 msg = await _do(menu.key(int(evt["key"])))
             else:
-                msg = await _do(menu.action(int(evt.get("i", 0))))
+                was = menu.sel
+                act = menu.action(int(evt.get("i", 0)))
+                if act[0] != "plan" or menu.sel == was:   # a touch picks a plan; the second one marks it done
+                    msg = await _do(act)
         elif t in ("focus", "sleep"):
             msg = set_focus(bool(evt.get("on")))
         elif t == "presence":

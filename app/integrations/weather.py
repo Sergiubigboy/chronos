@@ -1,4 +1,4 @@
-"""Weather from Open-Meteo (no key). Offline/simulated: a fixed plausible answer."""
+"""Weather from Open-Meteo (no key). Offline there is no weather: Kairo says so instead of making one up."""
 from __future__ import annotations
 
 import time
@@ -14,7 +14,8 @@ _cache: dict = {}
 
 
 async def current() -> dict:
-    if _cache.get("t", 0) > time.time() - 900:
+    fresh = 900 if _cache.get("v", {}).get("temp") is not None else 60
+    if _cache.get("t", 0) > time.time() - fresh:
         return _cache["v"]
     s = get_settings()
     try:
@@ -32,11 +33,18 @@ async def current() -> dict:
              "rain_pct": d["precipitation_probability_max"][0], "sunrise": d["sunrise"][0][11:16],
              "sunset": d["sunset"][0][11:16], "simulated": False}
     except Exception:  # noqa: BLE001
-        v = {"temp": 2, "desc": "înnorat", "max": 4, "min": -3, "rain_pct": 20, "sunrise": "07:52", "sunset": "16:34",
+        old = _cache.get("v")
+        if old and old["temp"] is not None and time.time() - _cache.get("ok", 0) < 3 * 3600:
+            return old  # a short outage: this morning's answer is still true enough
+        v = {"temp": None, "desc": None, "max": None, "min": None, "rain_pct": None, "sunrise": None, "sunset": None,
              "simulated": True}
+    else:
+        _cache["ok"] = time.time()
     _cache.update(t=time.time(), v=v)
     return v
 
 
 def text(w: dict) -> str:
+    if w["temp"] is None:
+        return "nu știu vremea acum"
     return f"{w['temp']}°, {w['desc']}, max {w['max']}° / min {w['min']}°" + (f", {w['rain_pct']}% ploaie" if w["rain_pct"] >= 30 else "")

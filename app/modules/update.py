@@ -15,6 +15,7 @@ from pathlib import Path
 
 from app.core import prefs
 from app.core.config import ROOT, get_settings
+from app.core.db import get_db
 from app.core.notify import send
 from app.core.tools import ToolError, tool
 from app.modules import dev
@@ -27,7 +28,10 @@ async def _git(*a: str, repo: Path) -> tuple[int, str]:
     return await dev.sh("git", *a, cwd=repo, env=dict(os.environ), timeout=300)
 
 
-async def check(apply: bool = True, quiet: bool = False) -> dict:
+BAD = "update.bad"   # a commit on GitHub that failed here; not tried again by itself until something newer appears
+
+
+async def check(apply: bool = True, quiet: bool = False, asked: bool = False) -> dict:
     """→ {"status": "up_to_date" | "updated" | "restarting" | "blocked" | "error", "message": …}"""
     repo = Path(get_settings().dev_repo or ROOT)
     if not (repo / ".git").exists() or not shutil.which("git"):
@@ -49,6 +53,10 @@ async def check(apply: bool = True, quiet: bool = False) -> dict:
             if ahead and prefs.get("dev_auto_push"):
                 await _git("push", "-q", "origin", "HEAD", repo=repo)  # local self-made changes that didn't reach GitHub
             return {"status": "up_to_date", "message": "Sunt la zi."}
+        _, target = await _git("rev-parse", f"origin/{branch}", repo=repo)
+        target = target.strip()
+        if get_db().kv_get(BAD) == target and apply and not asked:
+            return {"status": "blocked", "message": "Ultima versiune de pe GitHub n-a pornit aici; aștept una nouă."}
         if not apply:
             return {"status": "available", "message": f"Am {behind} actualizări noi pe GitHub."}
         _, dirty = await _git("status", "--porcelain", "--untracked-files=no", repo=repo)
@@ -69,7 +77,9 @@ async def check(apply: bool = True, quiet: bool = False) -> dict:
                 return {"status": "error", "message": out.strip()[-200:]}
         _, log_ = await _git("log", "--format=%s", f"{prev}..HEAD", "--no-merges", repo=repo)
         titles = [t for t in log_.strip().splitlines() if t][:8]
-        r = await deploy(repo, prev, "update", "M-am actualizat: " + "; ".join(titles))
+        r = await deploy(repo, prev, "update", "M-am actualizat: " + "; ".join(titles), target)
+        if r["status"] == "error":
+            get_db().kv_set(BAD, target)
         if ahead and prefs.get("dev_auto_push"):
             await _git("push", "-q", "origin", "HEAD", repo=repo)
         if not quiet and not r.get("deferred"):
@@ -77,12 +87,18 @@ async def check(apply: bool = True, quiet: bool = False) -> dict:
         return r
 
 
-async def deploy(repo: Path, prev: str, verb: str, summary: str) -> dict:
+def _extras() -> str:
+    """The optional parts installed here (panel, voice) stay installed and up to date."""
+    from importlib.util import find_spec
+    return ",".join(["dev", *(name for name, mod in (("desk", "serial"), ("voice", "sounddevice")) if find_spec(mod))])
+
+
+async def deploy(repo: Path, prev: str, verb: str, summary: str, target: str = "") -> dict:
     """HEAD moved from prev: install what changed, rebuild the site, restart if Python changed."""
     _, out = await dev.sh("git", "diff", "--name-only", prev, "HEAD", cwd=repo)
     changed = [f for f in out.split() if f]
     if "pyproject.toml" in changed:
-        rc, out = await dev.sh(sys.executable, "-m", "pip", "install", "-q", "-e", ".[dev]", cwd=repo,
+        rc, out = await dev.sh(sys.executable, "-m", "pip", "install", "-q", "-e", f".[{_extras()}]", cwd=repo,
                                env=dict(os.environ), timeout=900)
         if rc:
             await _git("reset", "--hard", prev, repo=repo)
@@ -100,7 +116,7 @@ async def deploy(repo: Path, prev: str, verb: str, summary: str) -> dict:
     needs_restart = any(not f.startswith(("web/", "docs/", "tests/")) and not f.endswith(".md") for f in changed)
     if needs_restart and dev.ops.launcher:
         (get_settings().data_dir / "dev_pending.json").write_text(
-            json.dumps({"job": verb, "previous": prev, "verb": verb, "summary": summary}))
+            json.dumps({"job": verb, "previous": prev, "verb": verb, "summary": summary, "target": target}))
         await dev.ops.restart()
         return {"status": "restarting", "deferred": True, "message": summary + " Repornesc câteva secunde."}
     tail = " Reîncarcă pagina." if not needs_restart else " Repornește-mă ca să intre în vigoare."
@@ -110,7 +126,7 @@ async def deploy(repo: Path, prev: str, verb: str, summary: str) -> dict:
 @tool("system_update", "Actualizează-te singur de pe GitHub (ultimele schimbări), cu reconstruirea site-ului și repornire. "
       "Cu check_only=true doar spune dacă sunt actualizări.", {"check_only": {"type": "boolean"}})
 async def update(check_only: bool = False) -> dict:
-    r = await check(apply=not check_only, quiet=True)
+    r = await check(apply=not check_only, quiet=True, asked=True)
     if r["status"] == "error":
         raise ToolError(r["message"])
     return r

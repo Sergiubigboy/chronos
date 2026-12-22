@@ -54,7 +54,11 @@ def _ritual_due(name: str, spec: str, now: datetime) -> bool:
     """spec: 'HH:MM' daily, 'SU HH:MM' weekly, '01 HH:MM' monthly (day of month)."""
     db = get_db()
     parts = spec.split()
-    hhmm = parts[-1]
+    try:
+        hhmm = prefs.hhmm(parts[-1])
+    except (ValueError, IndexError):
+        log.error("ritual %s has a broken time: %r", name, spec)
+        return False
     if len(parts) == 2:
         p = parts[0]
         if p.isdigit():
@@ -151,6 +155,8 @@ class Scheduler:
 
     def start(self) -> None:
         self._task = asyncio.create_task(self.run())
+        from app.integrations import fx
+        spawn(fx.refresh())
 
     async def stop(self) -> None:
         if self._task:

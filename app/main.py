@@ -72,7 +72,8 @@ async def lifespan(app: FastAPI):
     if not getattr(app.state, "no_scheduler", False):
         sched.start()
     app.state.scheduler = sched
-    from app.modules import dev
+    from app.modules import desk, dev
+    desk.resume_timer()
     after = spawn(dev.after_start())
     yield
     after.cancel()
@@ -372,6 +373,8 @@ async def chat_button(body: dict):
 async def settings_get():
     from app.integrations.home_assistant import get_ha
     from app.integrations.wled import get_wled
+    from app.core import backup
+    from app.scheduler.rituals import ritual_times
     from app.modules.system import usage
     s = get_settings()
     return {
@@ -385,8 +388,8 @@ async def settings_get():
             {"name": "Voce", "ok": s.voice_enabled, "hint": "VOICE_ENABLED"},
             {"name": "Modul dev", "ok": s.dev_mode_enabled, "hint": "DEV_MODE_ENABLED"},
         ],
-        "rituals": __import__("app.scheduler.rituals", fromlist=["ritual_times"]).ritual_times(),
-        "backups": sorted(p.name for p in (s.data_dir / "backups").glob("kairo-*.db"))[-5:] if (s.data_dir / "backups").exists() else [],
+        "rituals": ritual_times(),
+        "backups": [p.name for p in backup.existing()[-5:]],
     }
 
 

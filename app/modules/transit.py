@@ -8,10 +8,12 @@ Config: data/config/bus_config.json (personal: home + destinations; not in git).
 """
 from __future__ import annotations
 
+import asyncio
 import csv
 import hashlib
 import io
 import json
+import logging
 import math
 import time
 import unicodedata
@@ -23,8 +25,11 @@ import httpx
 
 from app.core import clock
 from app.core.config import get_settings
+from app.core.tasks import spawn
 from app.core.tools import ToolContext, ToolError, tool
+from app.core.when import parse_when
 
+log = logging.getLogger("kairo.transit")
 GTFS_URL = "https://new.transportlocal.ro/live/gtfs.zip"
 WALK_M_PER_MIN = 80.0
 WALK_DETOUR = 1.3
@@ -71,8 +76,25 @@ def download_gtfs(force: bool = False) -> Path:
     p.parent.mkdir(parents=True, exist_ok=True)
     r = httpx.get(url, timeout=60, follow_redirects=True)
     r.raise_for_status()
-    p.write_bytes(r.content)
+    tmp = p.with_suffix(".new")
+    tmp.write_bytes(r.content)
+    with zipfile.ZipFile(tmp) as z:     # a broken download never replaces a good one
+        z.getinfo("stop_times.txt")
+    tmp.replace(p)
     return p
+
+
+async def refresh() -> None:
+    """Nightly: fetch the timetable again when it is a week old, and rebuild the index away from the event loop."""
+    if not load_config():
+        return
+    try:
+        await asyncio.to_thread(download_gtfs)
+        await asyncio.to_thread(get_index)
+        for old in sorted((get_settings().data_dir / "transit").glob("index_*.json"), key=lambda f: f.stat().st_mtime)[:-2]:
+            old.unlink()
+    except Exception as e:  # noqa: BLE001
+        log.warning("timetable: %s", e)
 
 
 def _secs(hms: str) -> int:
@@ -142,6 +164,7 @@ def build_index(zip_path: Path, cfg: dict) -> dict:
 
 
 _index: dict | None = None
+_fetching: asyncio.Task | None = None
 _index_key: str | None = None
 
 
@@ -152,10 +175,15 @@ def get_index() -> dict:
         raise ToolError("Nu am configurat stațiile (data/config/bus_config.json).")
     zp = gtfs_zip_path()
     if not zp.exists():
+        global _fetching
         try:
+            asyncio.get_running_loop()
+        except RuntimeError:        # already in a worker thread: wait for it
             zp = download_gtfs()
-        except Exception as e:  # noqa: BLE001
-            raise ToolError(f"Nu am programul autobuzelor (GTFS): {e}") from e
+        else:                       # answering a request: never block it on a download
+            if _fetching is None or _fetching.done():
+                _fetching = spawn(refresh())
+            raise ToolError("Aduc acum programul autobuzelor. Încearcă peste un minut.")
     key = hashlib.sha1((json.dumps(cfg, sort_keys=True) + str(zp.stat().st_mtime)).encode()).hexdigest()
     if _index_key == key and _index:
         return _index
@@ -232,8 +260,7 @@ def options(dest: str, at: datetime | None = None, n: int = 3) -> dict:
 def next_bus(destination: str, at: str | None = None) -> dict:
     when = None
     if at:
-        h, m = (int(x) for x in at.split(":"))
-        when = clock.now().replace(hour=h, minute=m, second=0)
+        when = parse_when(at)[1] or clock.now()
     o = options(destination, when)
     if not o["options"]:
         return {**o, "message": f"Nu mai e autobuz direct spre {o['label']}. Pe jos: {o['walk_min']} min."}
@@ -252,8 +279,10 @@ def leave_by(destination: str, arrive_by: str, create_commitment: bool = False, 
     idx = get_index()
     key = find_dest(idx, destination)
     d = idx["dests"][key]
-    h, m = (int(x) for x in arrive_by.split(":"))
-    target = h * 3600 + m * 60
+    t = parse_when(arrive_by, day=clock.today().isoformat())[1]
+    if not t:
+        raise ToolError(f"Nu înțeleg ora „{arrive_by}”.")
+    target = t.hour * 3600 + t.minute * 60
     today = clock.today()
     svc = active_services(idx, today)
     best = None

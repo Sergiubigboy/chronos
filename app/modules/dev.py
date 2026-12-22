@@ -396,6 +396,8 @@ async def after_start() -> None:
         if j:
             j["status"] = "rolled_back"
             _save_job(j)
+        if info.get("verb") == "update" and info.get("target"):
+            get_db().kv_set("update.bad", info["target"])
         send("🛠 Schimbarea a stricat pornirea, așa că am revenit singur la versiunea de dinainte. Merge din nou.", kind="dev")
     m = _marker()
     if not m.exists():

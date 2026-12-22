@@ -124,7 +124,7 @@ class ClaudeBackend:
             except Exception as e:  # noqa: BLE001
                 # whatever broke (a hung process, a session that can't be resumed), this client is not reused
                 await self.close()
-                if self.tools_run or isinstance(e, TimeoutError):
+                if self.tools_run or isinstance(e, asyncio.TimeoutError):
                     raise
                 log.warning("claude failed (%s: %s), trying once more with a fresh session", type(e).__name__, e)
             try:
@@ -267,7 +267,7 @@ class Brain:
         except Exception as e:  # noqa: BLE001
             log.exception("brain failed")
             r = await self._offline(text, channel, images)
-            why = "a durat prea mult" if isinstance(e, TimeoutError) else "nu răspunde acum"
+            why = "a durat prea mult" if isinstance(e, asyncio.TimeoutError) else "nu răspunde acum"
             r.text = f"Creierul {why}. {r.text}"
             return r
 

@@ -12,6 +12,7 @@ import logging
 import time
 
 from app.core.config import get_settings
+from app.core.tasks import spawn
 from app.integrations.stt import transcribe
 from app.voice import costs, tts
 from app.voice.audio import SimIO
@@ -77,7 +78,7 @@ class VoiceLoop:
     def state(self, state: str, level: float = 0.0) -> None:
         self._shown = (state, level)
         self._sent_at = time.monotonic()
-        asyncio.ensure_future(self.core.voice_state(state, level))
+        spawn(self.core.voice_state(state, level))
 
     def level(self, state: str, level: float) -> None:
         """Loudness updates, at most LEVEL_HZ a second; mic levels don't interrupt Kairo talking."""
@@ -160,6 +161,7 @@ class VoiceLoop:
         await io.chime()
         rt = self.realtime_factory() if io.realtime_capable else None
         if rt is not None:
+            rt.idle_s = await self.core.idle_seconds(rt.idle_s)
             left = await self.core.budget_left("voice")
             if left > 0:
                 try:
@@ -172,11 +174,14 @@ class VoiceLoop:
             log.info("voice budget spent → fallback pipeline")
         await self.turn_fallback()
 
+    async def _speak(self, text: str) -> None:
+        async with self.busy:
+            await self.say(text)
+
     async def on_event(self, evt: dict) -> None:
         typ, data = evt.get("type"), evt.get("data") or {}
-        if typ == "speak":
-            async with self.busy:
-                await self.say(data.get("text", ""))
+        if typ == "speak":     # waits its turn in the background, so the stop button still works meanwhile
+            spawn(self._speak(data.get("text", "")))
         elif typ == "voice_cmd":            # the desk's Vorbește button
             if data.get("cmd") == "start":
                 self.wake_evt.set()
@@ -225,7 +230,7 @@ async def amain(sim: bool) -> None:
     loop = VoiceLoop(io, Core())
     loop.io = ReportingIO(io, loop)
     loop.focus = await loop.core.focus()
-    events = asyncio.create_task(listen_events(loop.on_event))
+    events = asyncio.create_task(listen_events(loop.on_event, "voice"))
     try:
         await loop.listen()
     finally:

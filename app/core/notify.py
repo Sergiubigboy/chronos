@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import random
 import re
+from datetime import timedelta
 from pathlib import Path
 
 from app.core import clock
@@ -28,17 +29,53 @@ def send(text: str, buttons: list[list[dict]] | None = None, channel: str = "sch
     """Proactive message to the owner. buttons: rows of {"text": "...", "data": "done:12"}."""
     meta = {"buttons": buttons, "kind": kind} if buttons or kind != "info" else None
     mid = log_message("assistant", channel, text, meta)
-    bus.publish("notify", {"id": mid, "text": text, "buttons": buttons, "kind": kind})
+    bus.publish("notify", _notification(mid, text, buttons, kind))
     if voice:
         speak(text)
     return mid
 
 
-def speak(text: str) -> None:
+# reminders he asked for may ring at any hour; news about code, habits and backups wait silently for the morning
+QUIET_KINDS = {"dev", "habit", "project", "info", "weekly", "money_report"}
+
+
+def _notification(mid: int, text: str, buttons: list | None, kind: str) -> dict:
+    h = clock.now().hour
+    return {"id": mid, "text": text, "buttons": buttons, "kind": kind,
+            "silent": kind in QUIET_KINDS and (h >= 23 or h < 8)}
+
+
+def acknowledge(client: str, mid: int) -> None:
+    """A client that forwards messages (Telegram) says which one it delivered last."""
+    if client == "telegram":
+        get_db().kv_set("telegram.delivered", mid)
+
+
+def missed_notifications(client: str, hours: int = 12) -> list[dict]:
+    """What Kairo said on its own while Telegram was disconnected, oldest first."""
+    if client != "telegram":
+        return []
+    db = get_db()
+    last = db.kv_get("telegram.delivered")
+    if last is None:
+        db.kv_set("telegram.delivered", db.scalar("SELECT COALESCE(MAX(id), 0) FROM messages"))
+        return []
+    rows = db.all("SELECT * FROM messages WHERE id > ? AND role = 'assistant' AND channel = 'scheduler' AND ts >= ? "
+                  "ORDER BY id DESC LIMIT 10", (last, clock.iso(clock.now() - timedelta(hours=hours))))
+    out = []
+    for r in reversed(rows):
+        meta = json.loads(r["meta_json"]) if r["meta_json"] else {}
+        out.append(_notification(r["id"], r["text"], meta.get("buttons"), meta.get("kind", "info")))
+    return out
+
+
+def speak(text: str) -> bool:
+    """Say it out loud. False when nobody will hear it: sleep mode on the desk, or no voice process running."""
     from app.modules import desk
-    if desk.focus_on():   # focus mode on the desk: Kairo stays quiet (the text is already in the chat)
-        return
+    if desk.focus_on() or not bus.online("voice"):
+        return False
     bus.publish("speak", {"text": text})
+    return True
 
 
 def recent(limit: int = 30, before_id: int | None = None) -> list[dict]:

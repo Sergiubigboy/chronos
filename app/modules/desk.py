@@ -26,6 +26,7 @@ from datetime import datetime, timedelta
 from app.core import clock
 from app.core.db import get_db
 from app.core.events import bus
+from app.core.tasks import spawn
 from app.core.tools import ToolContext, ToolError, call, tool
 
 log = logging.getLogger("kairo.desk")
@@ -238,7 +239,7 @@ async def _system(key: str) -> str:
                 out({"t": "toast", "text": "N-am voie să fac asta (sudoers)."})
         except OSError as e:
             log.error("%s: %s", cmd, e)
-    asyncio.create_task(run())
+    spawn(run())
     return msg
 
 
@@ -307,7 +308,7 @@ def start_timer(minutes: int) -> str:
         out({"t": "led", "mode": "alert"})
         send(f"Au trecut cele {minutes} minute.", kind="timer", voice=not focus_on())
 
-    _timer = asyncio.create_task(ring())
+    _timer = spawn(ring())
     return f"Cronometru: {minutes} minute."
 
 
@@ -334,7 +335,7 @@ def _slider(v: float) -> dict:
     _slide["v"] = v
     task = _slide.get("task")
     if not task or task.done():
-        _slide["task"] = asyncio.create_task(_slide_apply(kind))
+        _slide["task"] = spawn(_slide_apply(kind))
     return {"ok": True}
 
 

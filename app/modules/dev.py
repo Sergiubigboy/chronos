@@ -24,6 +24,7 @@ from app.core.config import ROOT, get_settings
 from app.core.db import get_db
 from app.core import prefs
 from app.core.notify import send
+from app.core.tasks import spawn
 from app.core.tools import ToolError, tool
 
 log = logging.getLogger("kairo.dev")
@@ -250,7 +251,7 @@ async def request(request: str) -> dict:
     job = {"id": jid, "request": request, "branch": f"dev/{jid}", "repo": str(s.dev_repo or ROOT), "status": "queued",
            "created": clock.iso(clock.now())}
     _save_job(job)
-    asyncio.create_task(_run(job))
+    spawn(_run(job))
     return {"message": "M-am apucat. Durează câteva minute; îți spun când e gata.", "job": jid}
 
 

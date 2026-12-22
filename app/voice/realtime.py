@@ -128,7 +128,7 @@ class GeminiLive:
         io.start_stream_out(24000)
         try:
             async with websockets.connect(f"{GEMINI_WS}?key={s.gemini_api_key}", max_size=None) as ws:
-                await ws.send(json.dumps(self.setup_message(tools, context=context)))
+                await ws.send(json.dumps(self.setup_message(tools, transcripts=True, context=context)))
                 while "setupComplete" not in json.loads(await ws.recv()):
                     pass
 
@@ -154,6 +154,8 @@ class GeminiLive:
                             self.in_tokens = max(self.in_tokens, int(u.get("promptTokenCount") or 0))
                             self.out_tokens = max(self.out_tokens, int(u.get("responseTokenCount") or 0))
                         if sc := msg.get("serverContent"):
+                            if sc.get("inputTranscription"):
+                                last = time.monotonic()  # he is still talking: a long sentence is not silence
                             for p in (sc.get("modelTurn") or {}).get("parts", []):
                                 if d := (p.get("inlineData") or {}).get("data"):
                                     speaking = True

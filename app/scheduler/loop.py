@@ -9,6 +9,7 @@ from app.core import clock, prefs
 from app.core.db import get_db
 from app.core.events import bus
 from app.core.notify import nudge_text, plan_buttons, send, speak
+from app.core.tasks import spawn
 from app.modules import actions as house
 from app.modules import desk
 from app.modules import plans as pl
@@ -21,7 +22,7 @@ TICK_S = 20
 async def perform(action: dict) -> None:
     kind = action["type"]
     if kind == "run_actions":
-        asyncio.create_task(_safe(house.run(action["steps"])))
+        spawn(house.run(action["steps"]))
         return
     p = action["plan"]
     tone = pl.tone()
@@ -32,26 +33,21 @@ async def perform(action: dict) -> None:
     elif kind in ("telegram", "telegram_soft", "insist"):
         key = kind if p["time"] else ("flex" if kind != "insist" else "insist")
         send(nudge_text(key, tone, **fmt), buttons=plan_buttons(p["id"], left), kind="plan")
-        if kind == "insist" and not desk.focus_on():
+        if kind == "insist":
             speak(nudge_text("voice", tone, **fmt))
     elif kind == "voice":
-        if desk.focus_on():   # focus: no voice, the reminder goes to Telegram instead
-            send(nudge_text("telegram", tone, **fmt), buttons=plan_buttons(p["id"], left), kind="plan")
-        else:
-            speak(nudge_text("voice", tone, **fmt))
+        if not speak(nudge_text("voice", tone, **fmt)):  # sleep mode or no voice: the step isn't lost, it goes in writing
+            send(nudge_text("telegram_soft", tone, **fmt), buttons=plan_buttons(p["id"], left), kind="plan")
     elif kind == "led":
         from app.integrations import wled
+        strip = wled.get_wled()
+        if desk.focus_on() or (strip.simulated and not bus.online("desk")):
+            send(nudge_text("telegram_soft", tone, **fmt), buttons=plan_buttons(p["id"], left), kind="plan")
+            return
         desk.alert()
-        asyncio.create_task(_safe(wled.pulse("portocaliu", times=4)))
+        spawn(wled.pulse("portocaliu", times=4))
     elif kind == "missed":
         send(nudge_text("missed", tone, **fmt), kind="missed")
-
-
-async def _safe(coro) -> None:
-    try:
-        await coro
-    except Exception:  # noqa: BLE001
-        log.exception("background task failed")
 
 
 def _ritual_due(name: str, spec: str, now: datetime) -> bool:
@@ -84,7 +80,6 @@ class Scheduler:
     def __init__(self) -> None:
         self._task: asyncio.Task | None = None
         self._last_presence: bool | None = None
-        self._events = bus.subscribe()
 
     def _maybe_update(self) -> None:
         """Self-update from GitHub, only when the launcher can restart us (never in tests)."""
@@ -100,7 +95,7 @@ class Scheduler:
             return
         self._last_update = time.monotonic()
         from app.modules import update
-        asyncio.create_task(_safe(update.check()))
+        spawn(update.check())
 
     async def tick(self, now: datetime | None = None) -> list[str]:
         now = now or clock.now()
@@ -126,14 +121,13 @@ class Scheduler:
                     continue
                 if name == "morning" and woke_by_routine:
                     continue  # the wake routine already gave the briefing
-                asyncio.create_task(_safe(fn()))
+                spawn(fn())
                 did.append(f"ritual:{name}")
         if prefs.get("ritual_money") and _ritual_due("money_weekly", t["money_weekly"], now):
-            asyncio.create_task(_safe(rituals.money_report("last_week")))
+            spawn(rituals.money_report("last_week"))
         if prefs.get("ritual_money") and _ritual_due("money_monthly", t["money_monthly"], now):
-            asyncio.create_task(_safe(rituals.money_report("last_month")))
+            spawn(rituals.money_report("last_month"))
         await self._presence()
-        self._drain_events()
         return did
 
     async def _presence(self) -> None:
@@ -146,10 +140,6 @@ class Scheduler:
             state = "arrive" if p else "leave"
             bus.publish("presence", {"state": state})
         self._last_presence = p
-
-    def _drain_events(self) -> None:
-        while not self._events.empty():
-            self._events.get_nowait()
 
     async def run(self) -> None:
         while True:

@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 import mimetypes
+import time
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -14,9 +16,10 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from app.core import clock, prefs
 from app.core import tools as toolreg
-from app.core.config import ROOT, get_settings
+from app.core.config import ROOT, VERSION, get_settings
 from app.core.db import get_db
 from app.core.events import bus
+from app.core.tasks import spawn
 
 log = logging.getLogger("kairo")
 WEB_DIST = ROOT / "web" / "dist"
@@ -70,7 +73,7 @@ async def lifespan(app: FastAPI):
         sched.start()
     app.state.scheduler = sched
     from app.modules import dev
-    after = asyncio.create_task(dev.after_start())
+    after = spawn(dev.after_start())
     yield
     after.cancel()
     await sched.stop()
@@ -91,11 +94,28 @@ async def guard(request: Request, call_next):
 
 # ── auth ─────────────────────────────────────────────────────────────
 
+PIN_TRIES, PIN_LOCK_S = 8, 300
+_wrong_pins: dict[str, list[float]] = {}
+
+
+async def check_pin(kind: str, given: object, right: str) -> None:
+    """Wrong PINs wait a little; after PIN_TRIES in five minutes that lock closes for everyone, right PIN included."""
+    now = time.monotonic()
+    recent = [t for t in _wrong_pins.get(kind, []) if now - t < PIN_LOCK_S]
+    if len(recent) >= PIN_TRIES:
+        wait = int((PIN_LOCK_S - (now - recent[0])) // 60) + 1
+        raise HTTPException(429, f"Prea multe încercări. Mai încearcă peste {wait} {'minut' if wait == 1 else 'minute'}.")
+    if hmac.compare_digest(str(given or "").encode(), str(right).encode()):
+        _wrong_pins.pop(kind, None)
+        return
+    _wrong_pins[kind] = [*recent, now]
+    await asyncio.sleep(0.8)
+    raise HTTPException(401, "PIN greșit.")
+
+
 @app.post("/api/auth/login")
 async def login(body: dict):
-    if str(body.get("pin", "")) != get_settings().web_pin:
-        await asyncio.sleep(0.8)
-        raise HTTPException(401, "PIN greșit.")
+    await check_pin("web", body.get("pin"), get_settings().web_pin)
     r = JSONResponse({"ok": True, "name": prefs.get("assistant_name")})
     r.set_cookie("kairo_session", signer().dumps("ok"), max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax")
     return r
@@ -103,7 +123,9 @@ async def login(body: dict):
 
 @app.get("/api/auth/status")
 async def auth_status(request: Request):
-    return {"authed": authed(request), "journal": journal_unlocked(request), "name": prefs.get("assistant_name")}
+    s = get_settings()
+    return {"authed": authed(request), "journal": journal_unlocked(request), "name": prefs.get("assistant_name"),
+            "pin_len": len(s.web_pin), "journal_pin_len": len(s.journal_pin)}
 
 
 @app.post("/api/auth/logout")
@@ -116,9 +138,7 @@ async def logout():
 
 @app.post("/api/journal/unlock")
 async def journal_unlock(body: dict):
-    if str(body.get("pin", "")) != get_settings().journal_pin:
-        await asyncio.sleep(0.8)
-        raise HTTPException(401, "PIN greșit.")
+    await check_pin("journal", body.get("pin"), get_settings().journal_pin)
     r = JSONResponse({"ok": True})
     r.set_cookie("kairo_journal", signer().dumps("j"), max_age=JOURNAL_MIN * 60, httponly=True, samesite="lax")
     return r
@@ -134,7 +154,7 @@ async def journal_lock():
 @app.get("/api/health")
 async def health():
     get_db().scalar("SELECT 1")
-    return {"ok": True, "name": prefs.get("assistant_name"), "time": clock.iso(clock.now())}
+    return {"ok": True, "name": prefs.get("assistant_name"), "time": clock.iso(clock.now()), "version": VERSION}
 
 
 # ── tools (every UI action goes through here) ───────────────────────
@@ -283,7 +303,7 @@ async def you():
     month = {
         "done": db.scalar("SELECT COUNT(*) FROM plans WHERE state = 'done' AND mine = 1 AND day >= ?", (m_start,)) or 0,
         "missed": db.scalar("SELECT COUNT(*) FROM plans WHERE state = 'missed' AND day >= ?", (m_start,)) or 0,
-        "gym": db.scalar("SELECT COUNT(*) FROM gym_sessions WHERE date >= ?", (m_start,)) or 0,
+        "gym": len(health.gym_days(m_start)),
         "journal_days": db.scalar("SELECT COUNT(DISTINCT day) FROM journal_entries WHERE day >= ? AND kind='entry'", (m_start,)) or 0,
         "moments": db.scalar("SELECT COUNT(*) FROM moments WHERE day >= ?", (m_start,)) or 0,
     }
@@ -297,7 +317,8 @@ async def you():
                       "missed": db.scalar("SELECT COUNT(*) FROM plans WHERE state='missed' AND day BETWEEN ? AND ?",
                                           (a.isoformat(), b.isoformat())) or 0})
     facts = db.all("SELECT id, topic, text FROM facts ORDER BY id DESC LIMIT 12")
-    return {"habits": pl.habits_list()["habits"], "stats": pl.stats(7), "patterns": pl.patterns(), "tone": pl.tone(),
+    habits = [{**h, "days": pl.habit_days(h)} for h in pl.habits_list()["habits"]]
+    return {"habits": habits, "stats": pl.stats(7), "patterns": pl.patterns(), "tone": pl.tone(),
             "month": month, "weeks": weeks, "body": {**health.overview(), "food": meals.today()}, "facts": facts,
             "away": pl.is_away(t), "tokens_left": pl.tokens_left(), "emergency_left": pl.emergency_left()}
 
@@ -404,15 +425,33 @@ async def ws(socket: WebSocket):
         await socket.close(code=4401)
         return
     await socket.accept()
+    from app.core.notify import acknowledge, missed_notifications
+    client = socket.query_params.get("client", "web")
     q = bus.subscribe()
-    try:
+    bus.clients[client] += 1
+
+    async def send() -> None:
+        await socket.send_json({"type": "hello", "data": {"version": VERSION, "time": clock.iso(clock.now())}})
+        for m in missed_notifications(client):
+            await socket.send_json({"type": "notify", "data": m})
         while True:
-            evt = await q.get()
-            await socket.send_json(evt)
-    except (WebSocketDisconnect, RuntimeError):
-        pass
+            await socket.send_json(await q.get())
+
+    async def receive() -> None:  # notices a closed page or a dead client, not only when there is something to say
+        while True:
+            msg = await socket.receive_json()
+            if isinstance(msg, dict) and msg.get("ack"):
+                acknowledge(client, int(msg["ack"]))
+
+    tasks = [asyncio.create_task(send()), asyncio.create_task(receive())]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         bus.unsubscribe(q)
+        bus.clients[client] -= 1
 
 
 def _ok_cookie_ws(socket: WebSocket) -> bool:

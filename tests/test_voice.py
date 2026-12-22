@@ -47,6 +47,7 @@ async def test_speak_events_are_said(core):
     loop = VoiceLoop(io, core)
     await loop.on_event({"type": "speak", "data": {"text": "Hai la sală, e 18:00."}})
     await loop.on_event({"type": "other", "data": {}})
+    await asyncio.sleep(0.01)  # spoken in the background, so the stop button stays responsive
     assert io.said == ["Hai la sală, e 18:00."]
 
 

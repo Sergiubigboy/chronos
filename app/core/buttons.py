@@ -1,9 +1,12 @@
 """Inline button callbacks, shared by Telegram and the web chat."""
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+
 from app.core import clock
 from app.core.db import get_db
-from app.core.tools import ToolContext, call
+from app.core.tools import ToolContext, ToolError, call
+from app.core.when import parse_when
 
 
 async def handle(data: str, channel: str = "telegram") -> str:
@@ -41,11 +44,13 @@ async def maybe_awaited_time(text: str, channel: str) -> str | None:
     w = db.kv_get("awaiting_time")
     if not w:
         return None
-    db.kv_set("awaiting_time", None)
-    if len(text) > 30:
-        return None
-    from datetime import datetime, timedelta
     if clock.now() - datetime.fromisoformat(w["since"]) > timedelta(minutes=30):
+        db.kv_set("awaiting_time", None)
         return None
+    try:
+        parse_when(text)
+    except ToolError:
+        return None  # "am dat 45 lei" is not an hour: handle it as usual and keep waiting for the answer
+    db.kv_set("awaiting_time", None)
     r = await call("plans_postpone", {"id": w["id"], "until": text}, ToolContext(channel=channel))
     return r["message"]

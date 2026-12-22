@@ -202,3 +202,23 @@ async def test_an_emergency_exit_cannot_be_reopened(fresh_env):
     r = await call("plans_add", {"title": "Sună la bancă", "when": "18:00"})
     await call("plans_cancel", {"id": r["id"], "reason": "accident", "emergency": True})
     assert not (await call("plans_reopen", {"id": r["id"]}))["ok"]
+
+
+async def test_what_others_schedule_costs_no_postponement(fresh_env):
+    r = await call("plans_add", {"title": "Repetiție cor", "when": "10:30", "strict": False})
+    at(10, 45)
+    out = await call("plans_postpone", {"id": r["id"], "until": "18:00"})
+    assert out["ok"] and pl.tokens_left() == 2 and pl._get(r["id"])["at"].endswith("18:00:00")
+
+    s = await call("plans_add", {"title": "Repetiție", "when": "11:00"})
+    out = await call("plans_postpone", {"id": s["id"], "until": "mâine la 11", "changed_by_others": True})
+    p = pl._get(s["id"])
+    assert out["ok"] and pl.tokens_left() == 2 and p["day"] == "2026-12-18" and not p["strict"]
+
+
+async def test_an_active_reminder_moves_and_starts_again(fresh_env):
+    r = await call("plans_add", {"title": "Doctor", "when": "11:00", "strict": False})
+    fresh_env.update("plans", r["id"], {"state": "active", "escalation_step": 1})
+    assert (await call("plans_move", {"id": r["id"], "when": "17:00"}))["ok"]
+    p = pl._get(r["id"])
+    assert p["state"] == "planned" and p["escalation_step"] == 0

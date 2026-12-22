@@ -53,6 +53,17 @@ def usage_get(kind: str, day: str | None = None) -> int:
     return get_db().scalar("SELECT amount FROM usage WHERE day = ? AND kind = ?", (day or clock.today().isoformat(), kind)) or 0
 
 
+def count_tokens(u: dict | None) -> None:
+    """What one answer read and wrote, so „cât consumă un mesaj?” has a real answer."""
+    if not isinstance(u, dict):
+        return
+    cached = int(u.get("cache_read_input_tokens") or 0)
+    read = int(u.get("input_tokens") or 0) + int(u.get("cache_creation_input_tokens") or 0) + cached
+    for kind, n in (("tokens_in", read), ("tokens_cached", cached), ("tokens_out", int(u.get("output_tokens") or 0))):
+        if n:
+            usage_add(kind, n)
+
+
 # ── Claude backend ───────────────────────────────────────────────────
 
 # Claude Code's own tools the brain may use besides Kairo's: the web. Code changes go through dev_request
@@ -100,7 +111,7 @@ class ClaudeBackend:
         last = (get_db().kv_get("brain.session") or {}) if resume else {}
         session = last.get("id") if last.get("day") == day else None
         opts = ClaudeAgentOptions(
-            system_prompt=prompt("system", city=s.city, kcal=s.kcal_target, context=memory_context()),
+            system_prompt=prompt("system", city=s.city, context=memory_context()),
             mcp_servers={"kairo": self._server()},
             allowed_tools=[f"mcp__kairo__{n}" for n in toolreg.REGISTRY] + list(BUILTIN_TOOLS),
             tools=list(BUILTIN_TOOLS),
@@ -152,12 +163,15 @@ class ClaudeBackend:
         parts: list[str] = []
         async for msg in self.client.receive_response():
             if isinstance(msg, AssistantMessage):
+                if getattr(msg, "model", None):
+                    get_db().kv_set("brain.model", msg.model)
                 for b in msg.content:
                     if isinstance(b, TextBlock) and b.text.strip():
                         parts.append(b.text.strip())
             elif isinstance(msg, ResultMessage):
                 if getattr(msg, "is_error", False) and not parts:
                     raise RuntimeError(str(getattr(msg, "result", None) or "claude error")[:200])
+                count_tokens(getattr(msg, "usage", None))
                 sid = getattr(msg, "session_id", None)
                 if sid:
                     get_db().kv_set("brain.session", {"id": sid, "day": self.session_day})
@@ -217,10 +231,14 @@ def context_line() -> str:
                          "(state = 'planned' AND day = ?)) ORDER BY at IS NULL, at LIMIT 8", (now.date().isoformat(),))
     oc = "; ".join(f"#{c['id']} {(c['at'] or '')[11:16] or 'oricând'} {c['title']} ({pl.label_state(c['state'])})"
                    for c in open_) or "nimic"
-    k = meals.today_kcal()
+    food = ""
+    if prefs.get("food_tracking"):
+        k = meals.today_kcal()
+        food = f"; mâncare azi ~{k['kcal_mid']}/{k['target']} kcal"
+    style = f"; cum vrea să-i vorbești: {prefs.get('style')}" if prefs.get("style") else ""
     days = ["luni", "marți", "miercuri", "joi", "vineri", "sâmbătă", "duminică"]
-    return (f"[context: {days[now.weekday()]} {now:%Y-%m-%d %H:%M}; ton: {pl.tone()}; jetoane amânare: {pl.tokens_left()}; "
-            f"planuri azi: {oc}; mâncare azi ~{k['kcal_mid']}/{k['target']} kcal]")
+    return (f"[context: {days[now.weekday()]} {now:%Y-%m-%d %H:%M}; ton: {pl.tone()}; amânări rămase: {pl.tokens_left()}; "
+            f"planuri azi: {oc}{food}{style}]")
 
 
 class Brain:

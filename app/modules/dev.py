@@ -195,7 +195,7 @@ async def _run_one(job: dict) -> None:
             send(f"Modul dev: n-am schimbat nimic pentru „{job['request']}”.\n{job['summary'][-400:]}")
             return
         await sh("git", "-c", "user.name=Kairo", "-c", "user.email=kairo@localhost", "commit", "-qm",
-                 f"dev: {job['request'][:60]}", cwd=wt)
+                 f"Kairo changed itself ({job['id']})", cwd=wt)
         rc, tout = await ops.test(wt)
         if rc:
             _, head = await sh("git", "rev-parse", "HEAD", cwd=repo)
@@ -241,8 +241,8 @@ UNDO = [[{"text": "Anulează schimbarea", "data": "dev_undo:last"}]]
       required=["request"])
 async def request(request: str) -> dict:
     s = get_settings()
-    if not s.dev_mode_enabled:
-        raise ToolError("Modul dev e oprit (DEV_MODE_ENABLED=false în .env).")
+    if not prefs.get("dev_enabled"):
+        raise ToolError("Schimbările în cod sunt oprite. Se pornesc din Setări, „Kairo își poate schimba singur codul”.")
     if not shutil.which("git"):
         raise ToolError("Nu am git pe sistem.")
     if not (s.claude_code_oauth_token or s.anthropic_api_key or shutil.which("claude")):

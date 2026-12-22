@@ -218,7 +218,7 @@ async def today():
         "tokens_left": pl.tokens_left(), "emergency_left": pl.emergency_left(), "tone": pl.tone(), "learned": learned,
         "money": {"today_out": s_today["out_minor"], "today_in": s_today["in_minor"], "month_out": s_month["out_minor"],
                   "month_in": s_month["in_minor"], "total": s_month["total_minor"], "goal": s_month["goal"]},
-        "food": meals.today_kcal(), "bus": bus_info, "away": pl.is_away(now.date()), "recent": recent(3),
+        "food": meals.today_kcal() if prefs.get("food_tracking") else None, "bus": bus_info, "away": pl.is_away(now.date()), "recent": recent(3),
     }
 
 
@@ -326,7 +326,7 @@ async def you():
     facts = db.all("SELECT id, topic, text FROM facts ORDER BY id DESC LIMIT 12")
     habits = [{**h, "days": pl.habit_days(h)} for h in pl.habits_list()["habits"]]
     return {"habits": habits, "stats": pl.stats(7), "patterns": pl.patterns(), "tone": pl.tone(),
-            "month": month, "weeks": weeks, "body": {**health.overview(), "food": meals.today()}, "facts": facts,
+            "month": month, "weeks": weeks, "body": {**health.overview(), "food": meals.today() if prefs.get("food_tracking") else None}, "facts": facts,
             "away": pl.is_away(t), "tokens_left": pl.tokens_left(), "emergency_left": pl.emergency_left()}
 
 
@@ -398,7 +398,7 @@ async def settings_get():
             {"name": "LED-uri (WLED)", "ok": not getattr(get_wled(), "simulated", False), "hint": "WLED_URL"},
             {"name": "Home Assistant", "ok": not getattr(get_ha(), "simulated", False), "hint": "HA_URL + HA_TOKEN"},
             {"name": "Voce", "ok": s.voice_enabled, "hint": "VOICE_ENABLED"},
-            {"name": "Modul dev", "ok": s.dev_mode_enabled, "hint": "DEV_MODE_ENABLED"},
+            {"name": "Modul dev", "ok": bool(prefs.get("dev_enabled")), "hint": "Setări, Schimbări în cod"},
         ],
         "rituals": ritual_times(),
         "backups": [p.name for p in backup.existing()[-5:]],
@@ -578,7 +578,8 @@ async def spa(path: str):
 def main() -> None:
     import uvicorn
     s = get_settings()
-    uvicorn.run("app.main:app", host=s.host, port=s.port, proxy_headers=True, log_level="info")
+    uvicorn.run("app.main:app", host=s.host, port=s.port, proxy_headers=True, log_level="info",
+                timeout_graceful_shutdown=5)   # open pages keep a websocket; without a limit a stop waits for them
 
 
 if __name__ == "__main__":

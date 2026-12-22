@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from datetime import timedelta
 
-from app.core import clock
+from app.core import clock, prefs
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.money import fmt
@@ -70,8 +70,9 @@ async def evening_planning() -> str:
         "SELECT title, at FROM plans WHERE day=? AND mine = 1 AND state IN ('planned','postponed') ORDER BY at IS NULL, at",
         ((t + timedelta(days=1)).isoformat(),))]
     k = meals.today_kcal()
+    food = f", a mâncat ~{k['kcal_mid']} kcal din {k['target']}" if prefs.get("food_tracking") else ""
     text = await _brain().complete(prompt("evening", missed=", ".join(missed) or "niciunul", done=s["done"],
-                                          postponed=s["postponed"], kcal=k["kcal_mid"], kcal_target=k["target"],
+                                          postponed=s["postponed"], food=food,
                                           tomorrow=", ".join(tomorrow) or "nimic încă", tone=cm.tone()))
     if not text:
         text = "Cum a fost azi? Scrie-mi câteva vorbe pentru jurnal."
@@ -98,7 +99,6 @@ async def weekly_report() -> str:
     parts.append(finance.report_text("week"))
     text = "\n\n".join(parts)
     send(text, kind="weekly")
-    from app.core import prefs
     if prefs.get("referee_enabled") and get_settings().referee_chat_id:
         from app.core.events import bus
         bus.publish("referee", {"text": parts[0]})

@@ -39,7 +39,11 @@ def set_ritual_time(ritual: str, at: str) -> dict:
     return {"message": f"Ritualul {ritual} e acum la {at}."}
 
 
-@tool("system_usage", "Costuri și folosire azi: apeluri LLM, minute de voce, caractere TTS, limite.", fast=True)
+def _k(n: int) -> str:
+    return f"{n / 1000:.0f} mii" if n >= 10_000 else str(n)
+
+
+@tool("system_usage", "Costuri și folosire azi: ce model Claude răspunde, câți tokeni, minute de voce, caractere TTS, limite.", fast=True)
 def usage() -> dict:
     db = get_db()
     today = clock.today().isoformat()
@@ -50,7 +54,10 @@ def usage() -> dict:
     return {"today": rows, "voice_usd": voice_usd, "tts_usd": tts_usd, "voice_limit_usd": v_lim,
             "tts_limit_usd": t_lim, "proactive_llm": rows.get("llm_proactive", 0),
             "proactive_limit": prefs.get("proactive_max_per_day"),
-            "message": f"Azi: {rows.get('llm_call', 0)} apeluri la Claude, voce {voice_usd:.2f}$ din {v_lim:.2f}$, "
+            "message": f"Azi: {rows.get('llm_call', 0)} răspunsuri de la Claude"
+                       + (f" ({db.kv_get('brain.model')})" if db.kv_get("brain.model") else "")
+                       + (f", {_k(rows.get('tokens_in', 0))} tokeni citiți ({_k(rows.get('tokens_cached', 0))} din memorie, aproape gratis) și "
+                          f"{_k(rows.get('tokens_out', 0))} scriși" if rows.get("tokens_out") else "") + f"; voce {voice_usd:.2f}$ din {v_lim:.2f}$, "
                        f"TTS {tts_usd:.2f}$ din {t_lim:.2f}$."}
 
 
@@ -105,10 +112,9 @@ def tools_list() -> dict:
     return {"tools": c, "message": ", ".join(t["name"] for t in c)}
 
 
-@tool("system_set_pref", "Schimbă o setare (jetoane, pașii de insistență, ton, ritualuri, mese, limite, arbitru…). "
-      "Chei: postpone_tokens_per_day, emergency_switches_per_month, escalation_minutes ('0,10,20,30,45'), ladder_voice, ladder_led, "
-      "tone (auto/gentle/normal/firm), referee_enabled, ritual_morning, ritual_evening, ritual_weekly, ritual_money, meals_enabled, "
-      "meals_importance (1-3), kcal_target, proactive_max_per_day, voice_daily_cost_limit_usd, tts_daily_cost_limit_usd, assistant_name.",
+@tool("system_set_pref", "Schimbă o setare (amânări, pașii de insistență, ton, ritualuri, mese, limite, arbitru…). "
+      "Chei: " + "; ".join(f"{k} = {v['label']}" + (f" ({'/'.join(v['choices'])})" if v["type"] == "choice" else "")
+                           for k, v in prefs.SCHEMA.items()) + ".",
       {"key": {"type": "string"}, "value": {"type": "string"}}, required=["key", "value"])
 def set_pref(key: str, value: str) -> dict:
     if key not in prefs.SCHEMA:

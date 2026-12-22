@@ -18,7 +18,7 @@ type Y = {
   patterns: string[]; tone: string; tokens_left: number; emergency_left: number;
   month: { done: number; missed: number; gym: number; journal_days: number; moments: number };
   weeks: { start: string; done: number; missed: number }[];
-  body: { weights: { date: string; grams: number }[]; goal_kg: number | null; food: { kcal_mid: number; target: number; meals?: number } };
+  body: { weights: { date: string; grams: number }[]; goal_kg: number | null; food: { kcal_mid: number; target: number; meals?: number } | null };
   facts: { id: number; topic: string; text: string }[];
   away: null | { end_day: string };
 };
@@ -83,7 +83,7 @@ export function You() {
           ? <Chart label={data.body.goal_kg ? `Greutate, ținta e ${data.body.goal_kg} kg` : "Greutate"} height={96} points={w.map((x) => ({ date: x.date, v: x.grams }))} value={kg} />
           : <p className="prose">{kg(last.grams)} pe {shortDate(last.date)}. De la a doua cântărire apare și graficul.</p>)
           : <Empty>Spune „cântăresc 73” și apare aici.</Empty>}
-        <ul className="lines"><li className="line"><span className="grow">Mâncare azi</span><span className="v">{data.body.food.kcal_mid} din {data.body.food.target} kcal</span></li></ul>
+        {data.body.food && <ul className="lines"><li className="line"><span className="grow">Mâncare azi</span><span className="v">{data.body.food.kcal_mid} din {data.body.food.target} kcal</span></li></ul>}
       </Section>
 
       <Section title="Ce știe despre tine">

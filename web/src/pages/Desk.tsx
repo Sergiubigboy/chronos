@@ -3,7 +3,6 @@ import { api } from "../lib/api";
 import { useData, useLive } from "../lib/live";
 import type { Plan } from "../components/Plan";
 import { Money } from "./Money";
-import { Journal } from "./Journal";
 import { You } from "./You";
 
 // The desk's big HDMI screen (Chromium kiosk on the Pi, /birou). Nothing to click: the panel's encoder,
@@ -16,6 +15,7 @@ type T = { name: string; next: Plan | null; day: { items: Plan[] }; tokens_left:
 
 const OPEN = ["planned", "active", "postponed"];
 const VOICE_RO: Record<string, string> = { idle: "aștept", listening: "ascult", thinking: "gândesc", speaking: "vorbesc", muted: "somn", sleep: "somn" };
+const VIA: Record<string, string> = { telegram: "tg", voice: "voce", desk: "birou" };
 const WINDOWS: [string, string][] = [["azi", "azi"], ["bani", "bani"], ["jurnal", "jurnal"], ["tu", "tu"], ["chat", "conversație"]];
 const BACK_TO_DAY_MS = 5 * 60 * 1000;
 const hms = (d: Date) => d.toTimeString().slice(0, 8);
@@ -122,7 +122,7 @@ export function Desk() {
         {lines.map((l) => (
           <div key={l.id} className={`dl ${l.who}`}>
             <span className="ts">{l.ts}</span>
-            <span className="who">{l.who === "tool" ? "·" : l.who === "sys" ? "#" : l.who === "tu" ? `tu${l.via && l.via !== "web" ? "@" + l.via : ""}` : "kairo"}</span>
+            <span className="who">{l.who === "tool" ? "·" : l.who === "sys" ? "#" : l.who === "tu" ? `tu${l.via && l.via !== "web" ? "@" + (VIA[l.via] || l.via) : ""}` : "kairo"}</span>
             <span className="tx">{l.who === "tool" ? `unealtă ${l.text}` : l.text}</span>
           </div>
         ))}
@@ -145,7 +145,7 @@ export function Desk() {
         ) : <div className="tm-next muted">ziua e liberă</div>}
         <DayBar items={items} now={now} />
       </Pane>
-      <Pane title="azi" right={`${open.length} deschise · ${data?.tokens_left ?? "-"} jetoane`} grow={1}>
+      <Pane title="azi" right={`${open.length} deschise · ${data?.tokens_left ?? "-"} amânări`} grow={1}>
         <div className="tm-plans">
           {mine.map((p) => {
             const done = p.state === "done";
@@ -162,7 +162,7 @@ export function Desk() {
     </div>
   );
 
-  const other = page === "bani" ? <Money /> : page === "jurnal" ? <Journal day={null} /> : page === "tu" ? <You /> : null;
+  const other = page === "bani" ? <Money /> : page === "jurnal" ? <p className="tm-private">Jurnalul nu se arată pe ecranul mare. Îl deschizi de pe telefon, cu PIN.</p> : page === "tu" ? <You /> : null;
   const win = WINDOWS.findIndex(([k]) => k === page);
 
   return (

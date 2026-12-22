@@ -393,7 +393,7 @@ def praise() -> str:
     return "Bravo."
 
 
-@tool("plans_postpone", "Amână un plan la o oră sau zi nouă concretă. Folosește un jeton (limitat pe zi).",
+@tool("plans_postpone", "Amână un plan la o oră sau zi nouă concretă. Folosește o amânare (limitate pe zi).",
       {"id": {"type": "integer"}, "title": {"type": "string"},
        "until": {"type": "string", "description": "'HH:MM', '+30m', 'mâine', 'mâine 9:00'"},
        "reason": {"type": "string"}}, required=["until"], fast=True)
@@ -528,7 +528,7 @@ def _free_to_move(p: dict) -> bool:
     return p["state"] == "planned" and start - _now() >= timedelta(hours=1)
 
 
-@tool("plans_move", "Mută un plan care încă n-a început (la peste o oră), fără jeton.",
+@tool("plans_move", "Mută un plan care încă n-a început (la peste o oră), fără să coste o amânare.",
       {"id": {"type": "integer"}, "when": {"type": "string"}}, required=["id", "when"])
 def move(id: int, when: str) -> dict:
     p = _get(id)

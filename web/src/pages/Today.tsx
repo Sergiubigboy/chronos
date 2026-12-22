@@ -33,8 +33,9 @@ export function Today() {
   if (!data) return <Waiting error={error} retry={reload} title={cap(longDate(now))} />;
 
   const items = data.day.items, n = data.next;
-  const later = items.filter((p) => isOpen(p) && p.time && p.id !== n?.id);
-  const anytime = items.filter((p) => isOpen(p) && !p.time && p.id !== n?.id);
+  const also = items.filter((p) => p.state === "active" && p.id !== n?.id);
+  const later = items.filter((p) => isOpen(p) && p.state !== "active" && p.time && p.id !== n?.id);
+  const anytime = items.filter((p) => isOpen(p) && p.state !== "active" && !p.time && p.id !== n?.id);
   const closed = items.filter((p) => !isOpen(p));
   const mine = items.filter((p) => p.mine);
   const left = mine.filter(isOpen).length, done = mine.filter((p) => p.state === "done").length;
@@ -73,6 +74,7 @@ export function Today() {
         </section>
       )}
 
+      {also.length > 0 && <Section title="Tot acum"><ul className="plans">{also.map((p) => <PlanRow key={p.id} p={p} onOpen={(x) => setSel(x.id)} />)}</ul></Section>}
       {later.length > 0 && <Section title="Mai târziu"><ul className="plans">{later.map((p) => <PlanRow key={p.id} p={p} onOpen={(x) => setSel(x.id)} />)}</ul></Section>}
       {anytime.length > 0 && <Section title="Oricând azi"><ul className="plans untimed">{anytime.map((p) => <PlanRow key={p.id} p={p} onOpen={(x) => setSel(x.id)} />)}</ul></Section>}
 
@@ -95,7 +97,7 @@ export function Today() {
           <ul className="plans">
             {closed.map((p) => <PlanRow key={p.id} p={p} onOpen={(x) => setSel(x.id)} />)}
             {data.day.did.map((d, i) => (
-              <li className="plan done" key={`d${i}`}><span className="plan-body"><span className="when">{d.time || ""}</span><span className="what"><span className="t">{d.title}</span></span></span>
+              <li className="plan done" key={`d${i}`}><span className="plan-body"><span className="when">{d.time || ""}</span><span className="what"><span className="t">{cap(d.title)}</span></span></span>
                 <span className="check done"><Icon name="check" size={18} /></span></li>
             ))}
           </ul>

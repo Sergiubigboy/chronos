@@ -8,7 +8,7 @@ c = httpx.Client(base_url=sys.argv[2] if len(sys.argv) > 2 else "http://127.0.0.
 c.post("/api/auth/login", json={"pin": "0000"})
 c.post("/api/journal/unlock", json={"pin": "0000"})
 urls = ["/api/auth/status", "/api/today", "/api/home", "/api/you", "/api/settings", "/api/chat/history",
-        "/api/journal/days", "/api/voice/models"]
+        "/api/journal/days", "/api/voice/models", "/api/weather", "/api/finance/transactions?offset=0"]
 urls += [f"/api/finance/overview?period={p}" for p in ("week", "month", "year", "all")]
 urls += [f"/api/plans?scope={s}" for s in ("today", "week", "open", "history")]
 out = {}

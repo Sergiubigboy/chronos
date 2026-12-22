@@ -14,14 +14,14 @@
   --go-soft: oklch(0.80 0.17 155 / 0.16);
   --sun: oklch(0.84 0.135 82);
   --sun-text: oklch(0.86 0.11 84);
-  --warm: oklch(0.29 0.034 68);
-  --warm-2: oklch(0.375 0.05 70);
+  --warm: oklch(0.285 0.026 74);
+  --warm-2: oklch(0.375 0.038 74);
   --moon: oklch(0.90 0.03 210);
   --bad: oklch(0.745 0.135 28);
   --shade: oklch(0.10 0.02 210 / 0.62);
   --field: var(--ground);
   --picked: var(--raised-2);
-  --font: "Instrument Sans Variable", system-ui, sans-serif;
+  --font: "Instrument Sans Variable", "Instrument Sans", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, monospace;
   --sans: var(--font);
   --signal: var(--go); /* the desk page speaks the older names */
@@ -383,3 +383,4 @@ button.line:hover .t { text-decoration: underline; text-decoration-color: var(--
 @media (min-width: 900px) and (max-width: 1239px) { .talk:not(.docked) { left: auto; width: 440px; box-shadow: -30px 0 60px -20px var(--shade); background: var(--ground); } }
 @media (max-width: 360px) { :root { --gut: 16px; } .h-dots { gap: 2px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after, ::backdrop { animation: none !important; transition: none !important; } }
+:root[data-theme="light"] .talk.docked .msg.mine .msg-body { background: var(--raised); }

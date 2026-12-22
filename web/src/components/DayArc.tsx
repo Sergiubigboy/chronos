@@ -39,14 +39,16 @@ export function DayArc({ items, sunrise, sunset, now, onPick }: { items: Plan[];
   const lit = Math.min(t, down);
   const nx = x(t), ny = y(t);
 
-  // beads that would touch are stacked above one another
+  // beads that would touch each other or the disc are stacked upwards, and the hour stands above them all
   const placed: { p: Plan; bx: number; by: number }[] = [];
   for (const p of items.filter((i) => i.time)) {
     const m = minutesOf(p.time!), bx = x(m);
     let by = y(m);
-    while (placed.some((q) => Math.hypot(q.bx - bx, q.by - by) < 15)) by -= 15;
+    while (Math.hypot(nx - bx, ny - by) < 18 || placed.some((q) => Math.hypot(q.bx - bx, q.by - by) < 15)) by -= 3;
     placed.push({ p, bx, by });
   }
+  const crown = Math.min(ny - 22, ...placed.filter((q) => Math.abs(q.bx - nx) < 30 && q.by < ny).map((q) => q.by - 13));
+  const covered = (from: number, to: number) => Math.abs(crown - (ground - 7)) < 17 && nx + 24 > from && nx - 24 < to;
   const left = items.filter((p) => p.mine && ["planned", "active", "postponed"].includes(p.state)).length;
 
   return (
@@ -67,8 +69,8 @@ export function DayArc({ items, sunrise, sunset, now, onPick }: { items: Plan[];
           <path d={path(0, DAY)} className="way" />
           <path d={path(up, down)} className="way sunny" />
           {t > up && <path d={path(up, lit)} className="way passed" />}
-          <text x={x(up) - 9} y={ground - 7} textAnchor="end" className="sun-time">{sunrise}</text>
-          <text x={x(down) + 9} y={ground - 7} className="sun-time">{sunset}</text>
+          {!covered(x(up) - 46, x(up)) && <text x={x(up) - 9} y={ground - 7} textAnchor="end" className="sun-time">{sunrise}</text>}
+          {!covered(x(down), x(down) + 46) && <text x={x(down) + 9} y={ground - 7} className="sun-time">{sunset}</text>}
           {[0, 6, 12, 18, 24].map((k) => <text key={k} x={x(k * 60)} y={h - 8} className="hour" textAnchor={k === 0 ? "start" : k === 24 ? "end" : "middle"} dx={k === 0 ? -pad + 2 : k === 24 ? pad - 2 : 0}>{k}</text>)}
           {placed.map(({ p, bx, by }) => (
             <g key={p.id} className={`bead ${p.mine ? p.state : "kairo"}`} onClick={() => onPick(p)} transform={`translate(${bx.toFixed(1)} ${by.toFixed(1)})`}>
@@ -81,7 +83,7 @@ export function DayArc({ items, sunrise, sunset, now, onPick }: { items: Plan[];
           <g className="nowmark" transform={`translate(${nx.toFixed(1)} ${ny.toFixed(1)})`}>
             {day ? <><circle r="21" className="glow" /><circle r="10" className="sun" /></>
               : <><circle r="10" className="sky" /><path d="M4.6 -8.6A10 10 0 1 0 9.4 3.6 8 8 0 0 1 4.6 -8.6Z" className="moon" /></>}
-            <text y={-22} className="now-time" textAnchor={nx < 40 ? "start" : nx > w - 40 ? "end" : "middle"} dx={nx < 40 ? -10 : nx > w - 40 ? 10 : 0}>{now.toTimeString().slice(0, 5)}</text>
+            <text y={crown - ny} className="now-time" textAnchor={nx < 40 ? "start" : nx > w - 40 ? "end" : "middle"} dx={nx < 40 ? -10 : nx > w - 40 ? 10 : 0}>{now.toTimeString().slice(0, 5)}</text>
           </g>
         </svg>
       )}

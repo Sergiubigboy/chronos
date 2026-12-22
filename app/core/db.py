@@ -23,6 +23,8 @@ class Database:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.execute("PRAGMA busy_timeout=5000")
+        from app.core.when import ascii_
+        self.conn.create_function("plain", 1, ascii_, deterministic=True)  # search "benzina", find "benzină"
         self.lock = threading.RLock()
         self._in_tx = 0
 

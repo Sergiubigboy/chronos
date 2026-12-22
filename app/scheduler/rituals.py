@@ -78,7 +78,7 @@ async def evening_planning() -> str:
         if missed:
             text += f" Am rămas cu „{missed[0]}” nefăcut – ce s-a întâmplat?"
         text += " Și ce vrei să faci mâine?"
-    db.kv_set("evening.awaiting", t.isoformat())
+    db.kv_set("evening.awaiting", clock.logical_day().isoformat())
     send(text, kind="evening")
     return text
 

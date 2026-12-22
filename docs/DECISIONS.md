@@ -106,3 +106,9 @@ Assumptions taken while building without asking (BRIEF rule 2). Newest at the bo
     you hung up is sent to you instead of being lost.
 39. **The conversation sits beside the page** on wide screens, and over it on the phone.
 40. **The journal is not shown on `/birou`**: the big screen faces the room and there is nothing there to type a PIN with.
+41. **Only his own promises are strict.** What other people schedule (school, doctor, rehearsals) is a reminder: it moves freely.
+    `plans_postpone(changed_by_others=true)` turns a strict plan into one. Only strict plans spend postponements.
+42. **Food is off until he turns it on** (`food_tracking`): not in the context, the messages or the site.
+43. **Who he is lives in memory, not in the prompt.** The prompt is in a public repo; facts come from `data/` and he can
+    correct them by talking. `finance_archive_project` puts away a project that isn't his.
+44. **Changing its own code is a setting** (`dev_enabled`). Its commits carry only an id, never his words, because the repo may be public.

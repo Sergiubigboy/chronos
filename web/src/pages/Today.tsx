@@ -16,7 +16,7 @@ type T = {
   day: { items: Plan[]; did: { title: string; time: string | null; source: string }[]; sunrise: string; sunset: string };
   tomorrow: Plan[]; learned: { id: number; title: string; why: string }[];
   money: { today_out: number; today_in: number; month_out: number; month_in: number; goal: { pct: number } };
-  food: { kcal_mid: number; target: number; meals: number };
+  food: { kcal_mid: number; target: number; meals: number } | null;
   bus: null | { message?: string };
   away: null | { end_day: string };
 };
@@ -121,8 +121,8 @@ export function Today() {
               {data.money.today_out > 0 && <Money minor={-data.money.today_out} />}{data.money.today_in > 0 && <span className="good"><Money minor={data.money.today_in} sign /></span>}</> : "nimic notat"}</span></button>
           <button className="glance-row" onClick={() => go("bani")}><span>Spre 30.000 €</span>
             <span className="v"><span className="meter" aria-hidden="true"><i style={{ width: `${Math.max(1, Math.min(100, data.money.goal.pct))}%` }} /></span>{String(data.money.goal.pct).replace(".", ",")}%</span></button>
-          <button className="glance-row" onClick={() => go("tu")}><span>Mâncare</span>
-            <span className="v">{data.food.meals ? `${data.food.kcal_mid} din ${data.food.target} kcal` : "nicio masă notată"}</span></button>
+          {data.food && <button className="glance-row" onClick={() => go("tu")}><span>Mâncare</span>
+            <span className="v">{data.food.meals ? `${data.food.kcal_mid} din ${data.food.target} kcal` : "nicio masă notată"}</span></button>}
           {data.bus?.message && <div className="glance-row"><span>Autobuz</span><span className="v wrap">{data.bus.message}</span></div>}
         </div>
       </Section>

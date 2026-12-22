@@ -74,7 +74,7 @@ Ai nevoie de un Pi 4 sau 5 cu Raspberry Pi OS Bookworm 64-bit, legat la rețea.
    - Pentru TTS-ul de rezervă: `TTS_PROVIDER=azure` cu `TTS_API_KEY` (Azure Speech, vocea ro-RO-EmilNeural) sau `openai`.
    - Pornești cu `sudo systemctl enable --now kairo-voice`. Până antrenezi un model „Kairo”, cuvântul de trezire e „hey jarvis”.
    - Poți testa fără microfon: `.venv/bin/python -m app.voice --sim`.
-9. **Hub de proiecte și modul dev:** după ce Claude Code e logat (pasul 3), pune `PROJECTS_ENABLED=true` și, dacă vrei, `DEV_MODE_ENABLED=true` în `.env`, apoi `sudo systemctl restart kairo-core`.
+9. **Hub de proiecte și modul dev:** după ce Claude Code e logat (pasul 3), pune `PROJECTS_ENABLED=true` în `.env` (modul dev se pornește din Setări, „Schimbări în cod”), apoi `sudo systemctl restart kairo-core`.
 10. **Actualizări:** `bash deploy/update.sh`. Trage codul, rulează testele și repornește serviciile.
 
 **Format `data/config/bus_config.json`.** E personal, deci nu intră în git:

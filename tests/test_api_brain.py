@@ -52,7 +52,7 @@ def test_quick_add_through_chat_and_screens(client):
     ov = client.get("/api/finance/overview").json()
     assert ov["out_minor"] == 4500 and ov["transactions"][0]["project"] == "print3d"
     t = client.get("/api/today").json()
-    assert t["money"]["today_out"] == 4500 and t["food"]["target"] == 3200
+    assert t["money"]["today_out"] == 4500 and t["food"] is None
     assert "items" in t["day"] and isinstance(t["tomorrow"], list)
     pr = client.get("/api/finance/project/print3d").json()
     assert pr["project"]["month_out"] == 4500 and pr["transactions"][0]["note"] == "filament"
@@ -109,3 +109,25 @@ def test_every_tool_has_romanian_description_and_schema(fresh_env):
     assert len(cat) > 50
     for t in cat:
         assert t["description"] and t["schema"]["type"] == "object"
+
+
+async def test_food_stays_out_of_everything_until_turned_on(client):
+    client.post("/api/auth/login", json={"pin": "0000"})
+    from app.agent.brain import context_line, count_tokens
+    from app.core import prefs
+    assert "kcal" not in context_line() and client.get("/api/today").json()["food"] is None
+    prefs.set_pref("food_tracking", True)
+    prefs.set_pref("style", "scurt, cu glume")
+    assert "kcal" in context_line() and "cu glume" in context_line()
+    count_tokens({"input_tokens": 100, "cache_read_input_tokens": 20000, "output_tokens": 50})
+    r = await toolreg.call("system_usage", {})
+    assert "20 mii tokeni citiți" in r["message"] and "50 scriși" in r["message"]
+
+
+async def test_a_project_that_is_not_his_leaves_the_list(client):
+    client.post("/api/auth/login", json={"pin": "0000"})
+    await toolreg.call("finance_archive_project", {"project": "haine"})
+    await toolreg.call("finance_add_transaction", {"amount": 50, "direction": "out", "note": "tricou"})
+    r = client.get("/api/finance/overview?period=month").json()
+    names = [p["name"] for p in r["projects"]]
+    assert "Haine" not in names and "Personal" in names

@@ -13,7 +13,7 @@ Sergiu only talks. From what he says, writes in the journal or does, Kairo keeps
 Rules live in code (the agent can only call these transitions):
 
     planned ──▶ active ──done──▶ done
-       │          ├─postpone (token, concrete new time or day)──▶ postponed ──▶ active
+       │          ├─postpone (concrete new time or day; costs a postponement only for strict plans)──▶ postponed ──▶ active
        │          ├─ladder exhausted / day over──▶ missed (strict) | skipped (gentle)
        │          └─emergency switch (limited, visible)──▶ cancelled
        └─cancel (only if far enough ahead)──▶ cancelled
@@ -304,9 +304,9 @@ def _create_habit(title: str, repeat: str, at: str | None = None, until: str | N
       "Kairo îi amintește singur. Dacă se repetă („în fiecare luni”), dă `repeat` și devine obicei.",
       {"title": {"type": "string"},
        "when": {"type": "string", "description": "'mâine', 'vineri seara', 'mâine 7:30', '18:00', '+30m', ISO. Gol = azi, oricând"},
-       "until": {"type": "string", "description": "sfârșitul ferestrei sau termenul (HH:MM)"},
+       "until": {"type": "string", "description": "sfârșitul ferestrei, o oră (HH:MM). Un termen pe o zi („până în 23”) se dă în `when`: 'pe 23'"},
        "repeat": {"type": "string", "description": "zilnic | weekdays | weekend | 'luni, miercuri' | every:3d"},
-       "strict": {"type": "boolean", "description": "implicit da: Kairo insistă. Nu = doar o amintire blândă"},
+       "strict": {"type": "boolean", "description": "implicit da: Kairo insistă. Nu = doar o amintire, se mută liber: pentru ce fixează alții (școală, doctor, repetiții, ieșiri) și ce zice el că nu e strict"},
        "importance": {"type": "integer", "description": "1 mic, 2 normal, 3 important"},
        "proof": {"type": "string", "enum": ["none", "reply", "photo", "nfc"]},
        "notes": {"type": "string"}},
@@ -393,12 +393,15 @@ def praise() -> str:
     return "Bravo."
 
 
-@tool("plans_postpone", "Amână un plan la o oră sau zi nouă concretă. Folosește o amânare (limitate pe zi).",
+@tool("plans_postpone", "Amână un plan la o oră sau zi nouă concretă. Planurile stricte costă o amânare (limitate pe zi); "
+      "cele blânde și cele mutate de alții nu costă nimic.",
       {"id": {"type": "integer"}, "title": {"type": "string"},
        "until": {"type": "string", "description": "'HH:MM', '+30m', 'mâine', 'mâine 9:00'"},
+       "changed_by_others": {"type": "boolean", "description": "ora n-a schimbat-o el, ci programul altora: nu costă o amânare și "
+                             "planul rămâne doar amintire"},
        "reason": {"type": "string"}}, required=["until"], fast=True)
 def postpone(until: str, id: int | None = None, title: str | None = None, reason: str = "",
-             ctx: ToolContext | None = None) -> dict:
+             changed_by_others: bool = False, ctx: ToolContext | None = None) -> dict:
     p = _find(id, title)
     d, at, win = parse_when(until)
     if p["state"] not in OPEN:
@@ -407,6 +410,11 @@ def postpone(until: str, id: int | None = None, title: str | None = None, reason
         raise TransitionError("Ora nouă trebuie să fie în viitor.")
     if not at and d <= date.fromisoformat(p["day"]) and p["at"] is None:
         raise TransitionError("E deja pe ziua asta, oricând. Spune-mi o oră sau o altă zi.")
+    if changed_by_others and p["strict"]:   # someone else sets the hour, so there is nothing for him to be held to
+        get_db().update("plans", p["id"], {"strict": 0})
+        p["strict"] = 0
+    if not p["strict"]:
+        return _shift(p, d, at, win, reason)
     left = tokens_left()
     if left <= 0:
         raise TransitionError(f"Nu mai ai amânări azi ({prefs.get('postpone_tokens_per_day')} pe zi). "
@@ -522,8 +530,27 @@ def update(id: int, title: str | None = None, notes: str | None = None, importan
     return {"message": "Am modificat planul."}
 
 
+def _shift(p: dict, d: date, at: datetime | None, win: datetime | None, reason: str = "") -> dict:
+    """Move a plan at no cost: it hasn't started yet, or Kairo only reminds of it."""
+    if not win and at and p["until"] and p["at"]:
+        win = at + (_dt(p["until"]) - _dt(p["at"]))
+    twin = _twin(p, d)
+    _event(p["id"], "moved", f"to={_iso(at) or d.isoformat()}" + (f";reason={reason}" if reason else ""))
+    if twin:
+        if at:
+            _reschedule(twin, d, at, win)
+        _move(p, "skipped")
+        return {"message": f"Bine, îl facem {when_text(d, at or _dt(twin['at']))}.", "id": twin["id"]}
+    _reschedule(p, d, at, win, state="planned", escalation_step=0)
+    from app.core.events import bus
+    bus.publish("plan", {"id": p["id"], "state": "planned"})
+    return {"message": f"Mutat: {p['title']}, {when_text(d, at, win)}.", "id": p["id"]}
+
+
 def _free_to_move(p: dict) -> bool:
-    """More than an hour before it starts, changing the hour is planning, not postponing."""
+    """More than an hour before it starts, changing the hour is planning, not postponing. A gentle plan always moves freely."""
+    if not p["strict"]:
+        return p["state"] in OPEN
     start = _dt(p["at"]) or datetime.combine(date.fromisoformat(p["day"]), checkpoints()[0] if checkpoints() else time(12))
     return p["state"] == "planned" and start - _now() >= timedelta(hours=1)
 
@@ -532,24 +559,15 @@ def _free_to_move(p: dict) -> bool:
       {"id": {"type": "integer"}, "when": {"type": "string"}}, required=["id", "when"])
 def move(id: int, when: str) -> dict:
     p = _get(id)
-    if p["state"] != "planned":
+    if p["state"] != "planned" and p["strict"]:
         raise TransitionError("Se poate muta liber doar înainte să înceapă. Acum folosește amânarea.")
     if not _free_to_move(p):
-        raise TransitionError("Începe în mai puțin de o oră; folosește amânarea.")
+        raise TransitionError("Începe în mai puțin de o oră; folosește amânarea." if p["state"] in OPEN else
+                              f"„{p['title']}” e deja {label_state(p['state'])}.")
     d, at, win = parse_when(when)
     if (at and at <= _now()) or d < clock.today():
         raise TransitionError("Ora nouă trebuie să fie în viitor.")
-    if not win and at and p["until"] and p["at"]:
-        win = at + (_dt(p["until"]) - _dt(p["at"]))
-    twin = _twin(p, d)
-    _event(id, "moved", f"to={_iso(at) or d.isoformat()}")
-    if twin:
-        if at:
-            _reschedule(twin, d, at, win)
-        _move(p, "skipped")
-        return {"message": f"Bine, îl facem {when_text(d, at or _dt(twin['at']))}.", "id": twin["id"]}
-    _reschedule(p, d, at, win)
-    return {"message": f"Mutat: {when_text(d, at, win)}.", "id": id}
+    return _shift(p, d, at, win)
 
 
 @tool("plans_list", "Planurile: azi (implicit), mâine, săptămâna, deschise sau istoricul.",

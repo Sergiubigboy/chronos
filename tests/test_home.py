@@ -172,3 +172,26 @@ async def test_music_picks_a_backend_that_exists(fresh_env, sims):
     assert r["ok"] and r["backend"] == "Google Assistant"
     assert h.calls[-1]["service"] == "google_assistant_sdk.send_text_command"
     music._caps = None
+
+
+async def test_bus_between_any_two_stops(fresh_env, tmp_path):
+    from app.core.config import get_settings
+    _gtfs(tmp_path / "g.zip")
+    get_settings().gtfs_path = str(tmp_path / "g.zip")
+    clock.freeze(datetime(2026, 12, 17, 9, 0))
+    r = await call("transit_between", {"origin": "acasa nord", "destination": "spitalul"})
+    assert not r["ok"] and "Spital" in r["message"] or r["options"][0]["departs"] == "10:05"
+    r = await call("transit_between", {"origin": "Acasă", "destination": "Spital"})
+    assert [o["departs"] for o in r["options"]] == ["10:05", "17:20"]
+
+
+async def test_missing_presence_sensor_is_asked_once(fresh_env, monkeypatch):
+    from app.modules import home
+    n = []
+
+    class HA:
+        async def state(self, _):
+            n.append(1)
+    monkeypatch.setattr(home, "get_ha", HA)
+    monkeypatch.setattr(home, "_no_sensor_until", 0.0)
+    assert await home.presence() is None and await home.presence() is None and len(n) == 1

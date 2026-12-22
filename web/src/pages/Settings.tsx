@@ -91,7 +91,7 @@ function Control({ p, set }: { p: Pref; set: (v: unknown) => void }) {
   if (p.type === "ladder") return <Ladder value={String(p.value)} onChange={set} />;
   if (p.type === "times") return <Times value={String(p.value)} onChange={set} />;
   return <input className="input" key={String(p.value)} type={p.type === "time" ? "time" : "text"} aria-label={p.label} defaultValue={p.value}
-    onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} onBlur={(e) => e.target.value && e.target.value !== String(p.value) && set(e.target.value)} />;
+    onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} onBlur={(e) => (e.target.value || p.type === "text") && e.target.value !== String(p.value) && set(e.target.value)} />;
 }
 
 /** A list of hours, each with its own time field; clearing one removes it. */

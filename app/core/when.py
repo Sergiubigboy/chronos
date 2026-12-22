@@ -63,6 +63,15 @@ def _take_day(t: str, base: date) -> tuple[date | None, str, str | None]:
     if m:
         d = _calendar(int(m.group(1)), _MONTHS.index(m.group(2)) + 1, m.group(3), base)
         return d, t[:m.start()] + " " + t[m.end():], None
+    # "până în 23", "pe 23" is a date; "la 23" is an hour
+    m = re.search(r"\b(?:pe|in)\s+(?:data\s+de\s+)?(\d{1,2})(?!\s*[:./h\d])(?!\s+(?:de\b|min|ora|ore|zi|sapt|" + "|".join(_MONTHS) + r"))\b", t)
+    if m and 1 <= int(m.group(1)) <= 31:
+        n = int(m.group(1))
+        for k in range(3):      # the next month that has such a day
+            y, mo = base.year + (base.month - 1 + k) // 12, (base.month - 1 + k) % 12 + 1
+            d = _calendar(n, mo, str(y), base)
+            if d and d >= base:
+                return d, t[:m.start()] + " " + t[m.end():], None
     m = re.search(r"(?:^|\bpe\s+)(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?(?=\s|$)", t)
     if m:
         d = _calendar(int(m.group(1)), int(m.group(2)), m.group(3), base)

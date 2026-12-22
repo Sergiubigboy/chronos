@@ -31,6 +31,8 @@ SCHEMA: dict[str, dict] = {
     # voice
     "voice_idle_end_s": {"type": "int", "min": 3, "max": 60, "group": "Voce", "label": "Închide singur după (secunde de liniște)"},
     # dev mode
+    "dev_enabled": {"type": "bool", "group": "Schimbări în cod", "label": "Kairo își poate schimba singur codul",
+                    "help": "îi ceri ceva nou și îl construiește; dacă testele pică, nu aplică nimic"},
     "dev_auto_apply": {"type": "bool", "group": "Schimbări în cod", "label": "Aplică singur schimbările dacă testele trec",
                        "help": "altfel îți cere „da” pentru fiecare; oricum se pot anula"},
     "auto_update": {"type": "bool", "group": "Schimbări în cod", "label": "Se actualizează singur de pe GitHub",
@@ -43,6 +45,8 @@ SCHEMA: dict[str, dict] = {
     "ritual_weekly": {"type": "bool", "group": "Ritualuri", "label": "Raportul săptămânal"},
     "ritual_money": {"type": "bool", "group": "Ritualuri", "label": "Rapoartele de bani (săptămânal, lunar)"},
     # food
+    "food_tracking": {"type": "bool", "group": "Mâncare", "label": "Ține socoteala mâncării și a caloriilor",
+                      "help": "oprit = nu aduce vorba de mâncare și nu apare pe site"},
     "meals_enabled": {"type": "bool", "group": "Mâncare", "label": "Mesele ca obiceiuri zilnice"},
     "meals_importance": {"type": "choice", "choices": ["1", "2", "3"], "group": "Mâncare", "label": "Cât insistă la mese",
                          "help": "1 = doar mesaj, 2 = normal, 3 = important"},
@@ -53,6 +57,8 @@ SCHEMA: dict[str, dict] = {
     "tts_daily_cost_limit_usd": {"type": "float", "min": 0, "max": 10, "step": 0.1, "group": "Costuri", "label": "Limită TTS ($/zi)"},
     # identity
     "assistant_name": {"type": "str", "group": "General", "label": "Numele asistentului"},
+    "style": {"type": "text", "group": "General", "label": "Cum vrei să-ți vorbească",
+              "help": "de ex. „scurt, cu glume, fără să mă iei tare dimineața”; gol = cum a fost"},
 }
 
 
@@ -62,8 +68,8 @@ def _defaults() -> dict[str, Any]:
         "postpone_tokens_per_day": s.postpone_tokens_per_day, "emergency_switches_per_month": s.emergency_switches_per_month,
         "escalation_minutes": s.escalation_minutes, "ladder_voice": True, "ladder_led": True, "tone": "auto",
         "referee_enabled": False, "flex_checkpoints": "12:00,17:00,20:30", "day_end": "23:30",
-        "learn_habits": True, "learn_min_days": 3, "voice_idle_end_s": 8, "dev_auto_apply": True, "dev_auto_push": True, "auto_update": True, "update_check_min": 15, "ritual_morning": True, "ritual_evening": True, "ritual_weekly": True,
-        "ritual_money": True, "meals_enabled": False, "meals_importance": "2", "kcal_target": s.kcal_target,
+        "learn_habits": True, "learn_min_days": 3, "voice_idle_end_s": 8, "dev_enabled": s.dev_mode_enabled, "dev_auto_apply": True, "dev_auto_push": True, "auto_update": True, "update_check_min": 15, "ritual_morning": True, "ritual_evening": True, "ritual_weekly": True,
+        "ritual_money": True, "food_tracking": False, "style": "", "meals_enabled": False, "meals_importance": "2", "kcal_target": s.kcal_target,
         "proactive_max_per_day": s.proactive_max_per_day, "voice_daily_cost_limit_usd": s.voice_daily_cost_limit_usd,
         "tts_daily_cost_limit_usd": s.tts_daily_cost_limit_usd, "assistant_name": s.assistant_name,
     }
@@ -118,7 +124,7 @@ def coerce(key: str, value: Any) -> Any:
         if not 1 <= len(parts) <= 6:
             raise ValueError("Între 1 și 6 ore, ex. 12:00,17:00,20:30")
         return ",".join(parts)
-    return str(value).strip()[:40]
+    return " ".join(str(value).split())[:300 if t == "text" else 40]
 
 
 def set_pref(key: str, value: Any) -> Any:

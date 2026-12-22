@@ -101,6 +101,12 @@ def _find_project(slug_or_name: str | None) -> dict | None:
     return None
 
 
+def _guess_project(slug: str | None) -> dict | None:
+    """The project the words point to, unless he put that project away."""
+    p = _find_project(slug)
+    return p if p and not p["archived"] else None
+
+
 def fx_rate_milli(day: str | None = None) -> int:
     """RON per EUR × 1000 for a date: cached BNR value or configured fallback."""
     db = get_db()
@@ -173,7 +179,7 @@ def add_transaction(amount: float, direction: str, note: str = "", account: str 
         stored_note = f"{stored_note} ({orig})".strip()
         cur = acc["currency"]
     g_cat, g_proj = infer_category(note or "", direction)
-    proj = _find_project(project) or _find_project(g_proj) or _find_project("personal")
+    proj = _find_project(project) or _guess_project(g_proj) or _find_project("personal")
     row = {
         "account_id": acc["id"], "direction": direction, "amount_minor": minor, "currency": cur,
         "fx_rate_milli": rate, "kind": kind, "category": category or g_cat, "project_id": proj["id"] if proj else None,
@@ -495,7 +501,7 @@ def buy_stock(name: str, total_cost: float, quantity: int = 1, project: str | No
     cost = to_minor(total_cost)
     unit = cost // qty
     _, g_proj = infer_category(name)
-    proj = _find_project(project) or _find_project(g_proj)
+    proj = _find_project(project) or _guess_project(g_proj)
     if not proj or proj.get("kind") == "personal":
         names = ", ".join(p["name"] for p in business_projects())
         raise ToolError(f"Pentru ce proiect e marfa „{name}”? Am: {names}.")
@@ -561,7 +567,7 @@ def sell(name: str, price: float, quantity: int = 1, fees: float = 0, platform: 
     profit = total - fee - cost
     _, g_proj = infer_category(name)
     proj = (_find_project(project) or (db.one("SELECT * FROM projects WHERE id = ?", (item["project_id"],)) if item else None)
-            or _find_project(g_proj) or _find_project("personal"))
+            or _guess_project(g_proj) or _find_project("personal"))
     acc = _find_account(account)
     day = _day(date)
     with db.tx():
@@ -875,6 +881,18 @@ def add_project(name: str, note: str = "") -> dict:
     if not get_db().insert("projects", {"slug": slug, "name": name.strip(), "note": note}, or_ignore=True):
         raise ToolError(f"Am deja un proiect „{name}”.")
     return {"message": f"Proiect nou: {name}."}
+
+
+@tool("finance_archive_project", "Scoate din listă un proiect care nu e al lui sau s-a terminat (back=true îl aduce înapoi). "
+      "Mișcările de bani rămân notate.", {"project": {"type": "string"}, "back": {"type": "boolean"}}, required=["project"])
+def archive_project(project: str, back: bool = False) -> dict:
+    p = _find_project(project)
+    if not p:
+        raise ToolError(f"Nu găsesc proiectul „{project}”.")
+    if p["kind"] == "personal":
+        raise ToolError("Personal rămâne; acolo merg banii care nu țin de o afacere.")
+    get_db().update("projects", p["id"], {"archived": int(not back)})
+    return {"message": f"„{p['name']}” e din nou în listă." if back else f"Am scos „{p['name']}” din listă. Banii notați acolo rămân în total."}
 
 
 def business_projects() -> list[dict]:

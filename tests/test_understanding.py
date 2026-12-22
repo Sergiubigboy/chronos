@@ -113,3 +113,18 @@ def test_long_journal_keeps_its_lines():
                                   "Mâine n-o să fac nimic."])
 def test_weather_and_negations_are_not_promises(text):
     assert observe.read(text) == []
+
+
+def test_until_the_23rd_is_a_date(fresh_env):
+    from datetime import date, datetime
+
+    from app.core import clock
+    from app.core.when import parse_when
+    clock.freeze(datetime(2026, 12, 20, 11, 0))
+    for said in ("până în 23", "pe 23", "in 23"):
+        assert parse_when(said) == (date(2026, 12, 23), None, None), said
+    assert parse_when("pe 5")[0] == date(2027, 1, 5)
+    assert parse_when("pe 23 la 18")[1] == datetime(2026, 12, 23, 18, 0)
+    assert parse_when("până la 23")[1] == datetime(2026, 12, 20, 23, 0)
+    assert parse_when("în 20 de minute")[1] == datetime(2026, 12, 20, 11, 20)
+    assert parse_when("pe la 8")[1].hour in (8, 20)

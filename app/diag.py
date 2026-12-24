@@ -103,6 +103,8 @@ async def run(ask_brain: bool = False) -> list[dict]:
     rows.append(await _claude(ask_brain))
     rows.append(_telegram())
     rows.append(_printer())
+    from app.modules import agenda
+    rows += [{"name": f"Calendar {c['name']}", "ok": c["ok"], "detail": c.get("why") or "îl citesc"} for c in agenda.status()]
     return rows
 
 

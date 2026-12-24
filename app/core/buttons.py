@@ -33,6 +33,8 @@ async def handle(data: str, channel: str = "telegram") -> str:
         return (await call("dev_undo", {"job": rest}, ctx))["message"]
     if kind == "dev_no":
         return (await call("dev_reject", {"job": rest}, ctx))["message"]
+    if kind == "order_ready":
+        return (await call("order_update", {"id": int(rest), "status": "gata"}, ctx))["message"]
     if kind == "undo":
         return (await call("finance_undo_last", {}, ctx))["message"]
     return "Nu știu butonul ăsta."

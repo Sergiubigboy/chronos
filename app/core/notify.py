@@ -36,7 +36,7 @@ def send(text: str, buttons: list[list[dict]] | None = None, channel: str = "sch
 
 
 # reminders he asked for may ring at any hour; news about code, habits and backups wait silently for the morning
-QUIET_KINDS = {"dev", "habit", "project", "info", "weekly", "money_report", "printer"}
+QUIET_KINDS = {"dev", "habit", "project", "info", "weekly", "money_report", "printer", "bill"}
 
 
 def _notification(mid: int, text: str, buttons: list | None, kind: str) -> dict:

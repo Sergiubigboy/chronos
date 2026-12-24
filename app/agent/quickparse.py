@@ -25,6 +25,8 @@ IN_VERBS = r"(?:am\s+)?(?:primit|incasat|castigat|luat\s+inapoi|facut)"
 # only the bare word: "anulează sala de mâine" is about a plan, not about money
 _UNDO = re.compile(r"^(?:anuleaza(?:-o)?|undo|sterge(?:-o| ultima)?|gresit|am gresit)"
                    r"(?:\s+(?:te rog|ultima|asta|ultima (?:tranzactie|cheltuiala|suma)|tranzactia|cheltuiala))?\s*[.!]*$")
+_LIST_ADD = re.compile(r"^(?:pune|adauga|trece|noteaza)(?:-mi)?\s+(?P<what>.+?)\s+(?:pe|la|in)\s+lista(?:\s+(?:de|cu)\s+(?P<list>[a-z ]{3,30}))?\s*[.!]*$")
+_LIST_SHOW = re.compile(r"^(?:ce (?:am|e|mai am|mai e)|arata-mi|zi-mi)\s*(?:ce (?:am|e)\s*)?(?:pe\s+)?lista(?:\s+(?:de|cu)\s+(?P<list>[a-z ]{3,30}))?\s*[?.!]*$")
 _WEIGHT = re.compile(r"^(?:am|cantaresc|greutate(?:a)?(?: de azi)?|azi am|cantar(?:ul)?(?: arata)?)\s*:?\s*(?P<kg>\d{2,3}(?:[.,]\d)?)\s*(?:kg|kile|kilograme)?(?:\s+(?:azi|acum|dimineata|de dimineata))?\s*[.!]*$")
 _JOURNAL = re.compile(r"^\s*(?:jurnal\s*[:,\-–]|(?:noteaz[aă]|scrie|pune)\s+[iî]n\s+jurnal\b(?!\s+(?:de|din)\b)\s*(?:c[aă]\b)?\s*[:,\-–]?)"
                       r"\s*(?P<text>\S.*)$", re.S | re.I)
@@ -99,6 +101,12 @@ def parse(text: str) -> tuple[str, dict] | None:
         return None
     if _UNDO.match(t):
         return "finance_undo_last", {}
+    m = _LIST_ADD.match(t)
+    if m:
+        return "list_add", {"items": _orig(raw, t, m, "what"), **({"list": _orig(raw, t, m, "list")} if m.group("list") else {})}
+    m = _LIST_SHOW.match(t)
+    if m:
+        return "list_show", {"list": _orig(raw, t, m, "list")} if m.group("list") else {}
     m = _WEIGHT.match(t)
     if m and 35 <= _num(m.group("kg")) <= 250 and ("kg" in t or "cantar" in t or "greutate" in t or "cantaresc" in t):
         return "health_log_weight", {"kg": _num(m.group("kg"))}

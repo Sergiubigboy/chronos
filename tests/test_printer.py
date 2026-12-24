@@ -7,13 +7,14 @@ from app.core import clock, prefs
 from app.core.db import get_db
 from app.core.tools import ToolError, call
 from app.integrations import bambu
-from app.modules import printer
+from app.modules import printer, studio
 
 
 @pytest.fixture(autouse=True)
 def linked():
     get_db().kv_set("printer.config", {"host": "192.168.1.9", "serial": "00M00A000000000", "code": "abcd1234", "name": "X2D"})
     printer._raw.clear()
+    printer._trays.clear()
     printer._cancelled, printer._shown = False, ()
     printer.on_link(True, "")
     yield
@@ -80,7 +81,7 @@ def test_a_print_he_cancels_is_not_an_error():
     start()
     report(print_error=printer.CANCELLED)
     report("FAILED", print_error=0)
-    assert said() == [] and get_db().kv_get("printer.history")[0]["result"] == "oprită"
+    assert said() == [] and studio.prints()[0]["result"] == "oprită"
     start("alta")
     report("FAILED")
     assert len(said()) == 1  # the cancel does not hide the next failure
@@ -90,7 +91,7 @@ def test_notifications_can_be_turned_off():
     prefs.set_pref("printer_notify", False)
     start()
     report("FINISH")
-    assert said() == [] and get_db().kv_get("printer.history")
+    assert said() == [] and studio.prints()
 
 
 def test_silent_mid_print_shows_on_today():

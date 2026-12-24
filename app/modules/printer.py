@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from app.core import clock, prefs
 from app.core.db import get_db
 from app.core.events import bus
+from app.core.money import fmt
 from app.core.tasks import spawn
 from app.core.tools import ToolError, tool
 from app.integrations import bambu
@@ -19,7 +20,6 @@ ACTIVE = {"PREPARE", "SLICING", "RUNNING", "PAUSE"}
 KNOWN = ACTIVE | {"IDLE", "FINISH", "FAILED"}
 CANCELLED = 50348044      # print_error while he stops the print himself; seen for a second or two before FAILED
 SHOW_DONE_H = 6           # how long a finished print stays on the Today page
-HISTORY = 30
 WHY = {"code": "codul de acces nu e bun (se schimbă când îl reîmprospătezi pe ecranul ei)",
        "refused": "imprimanta a refuzat legătura", "lost": "nu răspunde; e pornită și în aceeași rețea?"}
 
@@ -27,6 +27,7 @@ _link: bambu.BambuPrinter | None = None
 _watch: asyncio.Task | None = None
 _setup = asyncio.Lock()
 _raw: dict = {}           # everything reported so far; later reports may carry only what changed
+_trays: dict[tuple, dict] = {}   # what is loaded in the AMS, by (unit, slot)
 _online = False
 _why = ""
 _cancelled = False
@@ -35,6 +36,50 @@ _shown: tuple = ()
 
 def config() -> dict | None:
     return get_db().kv_get("printer.config")
+
+
+# ── filament loaded in the AMS ───────────────────────────────────────
+
+COLORS = {"negru": (20, 20, 20), "alb": (250, 250, 250), "gri": (140, 140, 140), "roșu": (205, 30, 35), "portocaliu": (250, 120, 25),
+          "galben": (250, 215, 40), "verde": (30, 150, 70), "turcoaz": (30, 180, 180), "albastru": (30, 80, 190), "mov": (125, 60, 175),
+          "roz": (240, 130, 175), "maro": (115, 70, 40), "bej": (222, 200, 165)}
+
+
+def color_name(rgb: str) -> str:
+    try:
+        c = [int(rgb[i:i + 2], 16) for i in (0, 2, 4)]
+    except ValueError:
+        return ""
+    return min(COLORS, key=lambda n: sum((a - b) ** 2 for a, b in zip(c, COLORS[n])))
+
+
+def _load_trays(ams: dict) -> None:
+    for unit in ams.get("ams") or []:
+        for t in unit.get("tray") or []:
+            slot = (str(unit.get("id")), str(t.get("id")))
+            if set(t) <= {"id", "state"}:       # only its number: the slot is empty
+                _trays.pop(slot, None)
+            else:
+                _trays[slot] = {**_trays.get(slot, {}), **t}
+
+
+def trays() -> list[dict]:
+    """Rolls in the AMS. Only Bambu's own rolls, with a chip, say how much is left."""
+    out = []
+    for slot, t in sorted(_trays.items()):
+        kind = t.get("tray_sub_brands") or t.get("tray_type")
+        if not kind:
+            continue
+        pct, weight = _int(t.get("remain")), _int(t.get("tray_weight")) or 0
+        known = pct is not None and pct >= 0 and weight > 0
+        color = str(t.get("tray_color") or "")[:6]
+        out.append({"slot": "-".join(slot), "name": f"{kind} {color_name(color)}".strip(), "color": f"#{color}" if len(color) == 6 else None,
+                    "pct": pct if known else None, "grams_left": round(weight * pct / 100) if known else None})
+    return out
+
+
+def _grams() -> dict:
+    return {t["slot"]: t["grams_left"] for t in trays() if t["grams_left"] is not None}
 
 
 # ── reports ─────────────────────────────────────────────────────────
@@ -57,6 +102,8 @@ def on_report(data: dict) -> None:
     if data.get("print_error") == CANCELLED and _raw.get("print_error") != CANCELLED:
         _cancelled = True
     _raw.update(data)
+    if isinstance(data.get("ams"), dict):
+        _load_trays(data["ams"])
     state = _raw.get("gcode_state")
     if state not in KNOWN:
         return
@@ -73,9 +120,11 @@ def _transition(state: str, job: str) -> None:
         return
     was_active = bool(prev) and prev["state"] in ACTIVE
     same = was_active and (prev["job"] == job or not prev["job"] or not job)
-    cur = {"state": state, "job": job or (prev["job"] if same else ""), "started": prev["started"] if same else None, "ended": None}
+    cur = {"state": state, "job": job or (prev["job"] if same else ""), "started": prev["started"] if same else None, "ended": None,
+           "grams": prev.get("grams") if same else None}
     if state in ACTIVE and prev and not same:
         cur["started"] = clock.iso(now)
+        cur["grams"] = _grams()
         _cancelled = False
     if state in ("FINISH", "FAILED"):
         cur["ended"] = clock.iso(now) if was_active else (prev or {}).get("ended")
@@ -86,24 +135,37 @@ def _transition(state: str, job: str) -> None:
         _say(f"Imprimanta e pe pauză{_at_percent()}: {_quoted(cur['job'])}. Dacă n-ai oprit-o tu, uită-te la ea.")
     elif state == "FINISH":
         took = _minutes_between(cur["started"], now)
-        _remember(cur, "gata", took)
-        _say(f"Gata la imprimantă: {_quoted(cur['job'])}." + (f" A durat {duration(took)}." if took else ""))
+        end = _remember(cur, "gata", took)
+        text = f"Gata la imprimantă: {_quoted(cur['job'])}." + (f" A durat {duration(took)}." if took else "")
+        if end["grams"]:
+            text += f" Cam {end['grams']} g de filament" + (f", {fmt(end['cost_minor'])} cu tot cu curent." if end["cost_minor"] else ".")
+        if end["order"]:
+            text += f" E pentru comanda {end['order']['label']}?"
+        _say(text, [[{"text": "Da, comanda e gata", "data": f"order_ready:{end['order']['id']}"}]] if end["order"] else None)
+        _rules("print_done")
     elif state == "FAILED":
         _remember(cur, "oprită" if _cancelled else "eșuată", _minutes_between(cur["started"], now))
         if not _cancelled:
             _say(f"Imprimarea s-a oprit cu eroare{_at_percent()}: {_quoted(cur['job'])}. Vezi pe ecranul imprimantei ce zice.")
+            _rules("print_problem")
 
 
-def _say(text: str) -> None:
+def _rules(event: str) -> None:
+    from app.modules import rules
+    rules.fire(event)
+
+
+def _say(text: str, buttons: list | None = None) -> None:
     if prefs.get("printer_notify"):
         from app.core.notify import send
-        send(text, kind="printer")
+        send(text, buttons=buttons, kind="printer")
 
 
-def _remember(cur: dict, result: str, minutes: int | None) -> None:
-    db = get_db()
-    row = {"job": cur["job"], "result": result, "ended": cur["ended"], "minutes": minutes}
-    db.kv_set("printer.history", [row, *(db.kv_get("printer.history") or [])][:HISTORY])
+def _remember(cur: dict, result: str, minutes: int | None) -> dict:
+    from app.modules import studio
+    now = _grams()
+    used = sum(max(0, g - now[slot]) for slot, g in (cur.get("grams") or {}).items() if slot in now)
+    return {"grams": used or None, **studio.print_ended(cur["job"], result, cur["ended"], minutes, used or None)}
 
 
 def on_link(online: bool, why: str) -> None:
@@ -205,7 +267,8 @@ def printer_status() -> dict:
     s = status()
     if not s["configured"]:
         raise ToolError("Imprimanta nu e legată încă. Se leagă din Setări, Imprimantă, cu codul de acces de pe ecranul ei.")
-    recent = (get_db().kv_get("printer.history") or [])[:8]
+    from app.modules.studio import prints
+    recent = prints(8)
     if s["active"]:
         msg = f"{_quoted(s['job'])}: {s['line']}."
         if s.get("left_min"):
@@ -224,6 +287,7 @@ def printer_status() -> dict:
 def _open(cfg: dict) -> None:
     global _link, _online, _why, _shown
     _raw.clear()
+    _trays.clear()
     _online, _why, _shown = False, "", ()
     _link = bambu.BambuPrinter(cfg["host"], cfg["serial"], cfg["code"], on_report, on_link)
     _link.start()
@@ -303,6 +367,7 @@ async def forget() -> dict:
     async with _setup:
         await _close()
         _raw.clear()
+        _trays.clear()
         for k in ("printer.config", "printer.job"):
             get_db().kv_set(k, None)
     _publish()

@@ -309,6 +309,8 @@ async def _ring(wait_s: float, minutes: int) -> None:
     bus.publish("desk_timer", {"end": None})
     out({"t": "timer", "left": 0, "total": 0})
     out({"t": "led", "mode": "alert"})
+    from app.modules import rules
+    rules.fire("timer")
     send("A trecut minutul." if minutes == 1 else f"Au trecut cele {minutes} minute.", kind="timer", voice=not focus_on())
 
 

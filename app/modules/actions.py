@@ -6,7 +6,7 @@ actions (list of steps):
     {"type": "music", "query": "Morning Chill", "volume_from": 0.1, "volume_to": 0.4, "ramp_min": 5}
     {"type": "music_cmd", "action": "pause"}
     {"type": "say", "text": "..."}  |  {"type": "briefing"}  |  {"type": "notify", "text": "..."}
-    {"type": "wait", "minutes": 10}
+    {"type": "wait", "minutes": 10}  |  {"type": "pulse", "color": "verde", "times": 4}
     {"type": "ac", "mode": "heat", "temperature": 22}
     {"type": "if", "condition": "weekday" | "weekend" | "present" | "absent", "then": [...], "else": [...]}
 """
@@ -41,7 +41,7 @@ TEMPLATES = {
                   {"type": "wait", "minutes": 5}, {"type": "lights", "on": False}],
     },
 }
-STEP_TYPES = {"lights", "scene", "music", "music_cmd", "say", "briefing", "notify", "wait", "ac", "if"}
+STEP_TYPES = {"lights", "scene", "music", "music_cmd", "say", "briefing", "notify", "wait", "ac", "if", "pulse"}
 
 
 # ── sun (NOAA approximation, offline) ────────────────────────────────
@@ -71,7 +71,7 @@ def step_label(s: dict) -> str:
         return f"Lumină {s.get('brightness', '')}%" + (f" în {s['ramp_min']} min" if s.get("ramp_min") else "")
     return {"scene": f"Scena {s.get('name')}", "music": f"Muzică: {s.get('query')}", "music_cmd": f"Muzică: {s.get('action')}",
             "say": f"Spune: {s.get('text', '')[:40]}", "briefing": "Briefing-ul zilei", "notify": "Mesaj",
-            "wait": f"Așteaptă {s.get('minutes')} min", "ac": f"Aer {s.get('mode')}", "if": "Condiție"}.get(t, t)
+            "wait": f"Așteaptă {s.get('minutes')} min", "ac": f"Aer {s.get('mode')}", "if": "Condiție", "pulse": "Clipește ușor lumina"}.get(t, t)
 
 
 # ── runner ───────────────────────────────────────────────────────────
@@ -125,6 +125,8 @@ class Runner:
                 elif t == "notify":
                     from app.core.notify import send
                     send(s["text"])
+                elif t == "pulse":
+                    await wled.pulse(s.get("color", "verde"), times=max(1, min(10, int(s.get("times", 4)))))
                 elif t == "wait":
                     await self._sleep(s["minutes"])
                 elif t == "ac":

@@ -19,6 +19,7 @@ type Y = {
   month: { done: number; missed: number; gym: number; journal_days: number; moments: number };
   weeks: { start: string; done: number; missed: number }[];
   body: { weights: { date: string; grams: number }[]; goal_kg: number | null; food: { kcal_mid: number; target: number; meals?: number } | null };
+  dates: { id: number; title: string; date: string; days: number; turns: number | null; note: string }[];
   facts: { id: number; topic: string; text: string }[];
   away: null | { end_day: string };
 };
@@ -78,6 +79,15 @@ export function You() {
         {data.patterns.map((p) => <p className="note" key={p}>{cap(p)}.</p>)}
       </Section>
 
+      <Section title="Zile importante">
+        {!data.dates.length && <Empty>Spune „ziua lui Andrei e pe 22 decembrie” și te anunț din timp, în fiecare an.</Empty>}
+        <ul className="lines">{data.dates.map((d) => (
+          <li className="line" key={d.id}><span className="grow"><span className="t">{d.title}{d.turns ? `, ${d.turns} ani` : ""}</span><span className="sub">{cap(dayLong(d.date))}{d.note && `. ${d.note}`}</span></span>
+            <span className={`v ${d.days <= 7 ? "warmtext" : "muted"}`}>{d.days === 0 ? "azi" : d.days === 1 ? "mâine" : count(d.days, "zi", "zile")}</span>
+            <button className="icon-btn" aria-label={`Uită: ${d.title}`} onClick={() => act("dates_remove", { id: d.id })}><Icon name="close" size={16} /></button></li>
+        ))}</ul>
+      </Section>
+
       <Section title="Corp">
         {last ? (w.length > 1
           ? <Chart label={data.body.goal_kg ? `Greutate, ținta e ${data.body.goal_kg} kg` : "Greutate"} height={96} points={w.map((x) => ({ date: x.date, v: x.grams }))} value={kg} />
@@ -94,7 +104,8 @@ export function You() {
 
       <Section title="Mai mult">
         <ul className="lines">
-          <li><button className="line" onClick={() => go("tu", "casa")}><Icon name="home" /><span className="grow"><span className="t">Casă</span><span className="sub">lumini, muzică, aer</span></span><Icon name="chevron" size={16} /></button></li>
+          <li><button className="line" onClick={() => go("tu", "cifre")}><Icon name="chart" /><span className="grow"><span className="t">Luna și anul în cifre</span><span className="sub">bani, ore, sală, ce ai făcut</span></span><Icon name="chevron" size={16} /></button></li>
+          <li><button className="line" onClick={() => go("tu", "casa")}><Icon name="home" /><span className="grow"><span className="t">Casă</span><span className="sub">lumini, muzică, aer, reguli</span></span><Icon name="chevron" size={16} /></button></li>
           <li><button className="line" onClick={() => (data.away ? act("plans_away_end") : openTalk("text"))}><Icon name="sun" /><span className="grow"><span className="t">{data.away ? `Plecat până pe ${data.away.end_day}` : "Plec câteva zile"}</span><span className="sub">{data.away ? "apasă ca să revii de azi" : "spune-i cât lipsești; zilele nu se pun ca ratate"}</span></span><Icon name="chevron" size={16} /></button></li>
           <li><button className="line" onClick={() => go("tu", "setari")}><Icon name="settings" /><span className="grow"><span className="t">Setări</span><span className="sub">cât insistă, ore, voce, aspect</span></span><Icon name="chevron" size={16} /></button></li>
         </ul>

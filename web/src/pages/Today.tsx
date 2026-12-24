@@ -8,19 +8,23 @@ import { setSun } from "../lib/theme";
 import { useMinute } from "../lib/now";
 import { DayArc } from "../components/DayArc";
 import { Icon } from "../components/Icon";
+import { Card, Noticed } from "../components/Noticed";
 import { about, finish, isOpen, Plan, PlanRow, PlanSheet } from "../components/Plan";
 import { Money, Section, Waiting } from "../components/ui";
 
 type T = {
   name: string; next: Plan | null; tokens_left: number; emergency_left: number;
-  day: { items: Plan[]; did: { title: string; time: string | null; source: string }[]; sunrise: string; sunset: string };
+  day: { items: Plan[]; did: { title: string; time: string | null; source: string }[]; sunrise: string; sunset: string;
+    events: { title: string; time: string | null; end_time: string | null; place: string }[] };
   tomorrow: Plan[]; learned: { id: number; title: string; why: string }[];
   money: { today_out: number; today_in: number; month_out: number; month_in: number; goal: { pct: number } };
   food: { kcal_mid: number; target: number; meals: number } | null;
   bus: null | { message?: string };
   printer: null | { active: boolean; online: boolean; job: string; line: string; percent?: number };
+  noticed: Card[]; lists: { name: string; left: number }[]; work: null | { project: string; minutes: number };
   away: null | { end_day: string };
 };
+const span = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`);
 type Weather = { temp: number | null; desc: string | null; max: number | null; min: number | null; rain_pct: number | null };
 
 export function Today() {
@@ -42,12 +46,14 @@ export function Today() {
   const left = mine.filter(isOpen).length, done = mine.filter((p) => p.state === "done").length;
   const picked = [...items, ...data.tomorrow].find((p) => p.id === sel) || null;
   const summary = [left && `${left} de făcut`, done && `${done} ${done === 1 ? "făcut" : "făcute"}`].filter(Boolean).join(", ");
+  const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
   const doneCount = closed.length + data.day.did.length;
 
   return (
     <div className="today">
       <header className="page-head day-head">
-        <div className="page-title"><h1>{cap(longDate(now))}</h1></div>
+        <div className="page-title"><h1>{cap(longDate(now))}</h1>
+          <div className="actions"><button className="icon-btn" aria-label="Caută în tot" onClick={() => go("azi", "cauta")}><Icon name="search" /></button></div></div>
         <p className="lede">{[sky?.temp != null && `${sky.temp}°, ${sky.desc}`, sky?.rain_pct != null && sky.rain_pct >= 40 && `${sky.rain_pct}% ploaie`, summary || "nimic promis"].filter(Boolean).join(" · ")}</p>
       </header>
 
@@ -75,22 +81,25 @@ export function Today() {
         </section>
       )}
 
+      {data.work && (
+        <div className="running"><i aria-hidden="true" /><span className="grow"><b>{data.work.project}</b> {span(data.work.minutes)}</span>
+          <button className="btn small" onClick={() => act("work_stop")}>Oprește ceasul</button></div>
+      )}
+
+      <Noticed cards={data.noticed} learned={data.noticed.length < 3 ? data.learned[0] : undefined} />
+
+      {data.day.events.length > 0 && (
+        <Section title="În calendar">
+          <ul className="plans soft">{data.day.events.map((e, i) => (
+            <li className={`plan ${e.end_time && e.end_time < hhmm ? "done" : ""}`} key={i}><span className="plan-body"><span className="when">{e.time || "azi"}</span>
+              <span className="what"><span className="t">{e.title}</span>{(e.end_time || e.place) && <span className="sub">{[e.end_time && `până la ${e.end_time}`, e.place].filter(Boolean).join(", ")}</span>}</span></span></li>
+          ))}</ul>
+        </Section>
+      )}
+
       {also.length > 0 && <Section title="Tot acum"><ul className="plans">{also.map((p) => <PlanRow key={p.id} p={p} onOpen={(x) => setSel(x.id)} />)}</ul></Section>}
       {later.length > 0 && <Section title="Mai târziu"><ul className="plans">{later.map((p) => <PlanRow key={p.id} p={p} onOpen={(x) => setSel(x.id)} />)}</ul></Section>}
       {anytime.length > 0 && <Section title="Oricând azi"><ul className="plans untimed">{anytime.map((p) => <PlanRow key={p.id} p={p} onOpen={(x) => setSel(x.id)} />)}</ul></Section>}
-
-      {data.learned.slice(0, 1).map((h) => (
-        <section className="learned" key={h.id}>
-          <p className="learned-k"><Icon name="spark" size={18} />Kairo a observat un obicei</p>
-          <p className="learned-t">{h.title}</p>
-          <p className="muted">{h.why}.</p>
-          <div className="chips">
-            <button className="chip" onClick={() => act("habits_update", { id: h.id, strict: true })}>Ține-mă strict</button>
-            <button className="chip" onClick={() => act("habits_update", { id: h.id, strict: false })}>Doar întreabă-mă</button>
-            <button className="chip" onClick={() => act("habits_forget", { id: h.id })}>Nu e obicei</button>
-          </div>
-        </section>
-      ))}
 
       {doneCount > 0 && (
         <details className="fold">
@@ -117,6 +126,8 @@ export function Today() {
 
       <Section title="Pe scurt">
         <div className="glance">
+          <button className="glance-row" onClick={() => go("azi", "liste")}><span>Liste</span>
+            <span className="v">{data.lists.length ? data.lists.slice(0, 2).map((l) => `${l.name} ${l.left}`).join(", ") : "goale"}<Icon name="chevron" size={16} /></span></button>
           <button className="glance-row" onClick={() => go("bani")}><span>Bani azi</span>
             <span className="v">{data.money.today_out || data.money.today_in ? <>
               {data.money.today_out > 0 && <Money minor={-data.money.today_out} />}{data.money.today_in > 0 && <span className="good"><Money minor={data.money.today_in} sign /></span>}</> : "nimic notat"}</span></button>

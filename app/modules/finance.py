@@ -161,7 +161,7 @@ def _tx_line(tx: dict, account: dict, project: dict | None) -> str:
 def add_transaction(amount: float, direction: str, note: str = "", account: str | None = None,
                     currency: str | None = None, category: str | None = None, project: str | None = None,
                     date: str | None = None, kind: str = "normal", ctx: ToolContext | None = None,
-                    _undo: bool = True) -> dict:
+                    _undo: bool = True, _bill: bool = True) -> dict:
     db = get_db()
     if direction not in ("in", "out"):
         raise ToolError("direction trebuie să fie „in” sau „out”.")
@@ -190,6 +190,10 @@ def add_transaction(amount: float, direction: str, note: str = "", account: str 
     line = _tx_line(row, acc, proj)
     if _undo:
         _record_undo(line, {"table": "transactions", "ids": [tid]})
+    if _bill and kind == "normal":
+        from app.modules import bills
+        paid = bills.seen(tid, note or "", direction)
+        line += f". Am trecut și „{paid}” ca plătit" if paid and direction == "out" else ""
     return {"message": f"{line}. Scrie „anulează” dacă am greșit.", "transaction_id": tid,
             "balance": fmt(balance(acc["id"]), acc["currency"])}
 
@@ -220,6 +224,8 @@ def _remove_sale(sale_id: int) -> dict:
             taken = min(taken, item["quantity"] - item["qty_remaining"])
             db.update("items", item["id"], {"qty_remaining": item["qty_remaining"] + taken})
     db.run("DELETE FROM sales WHERE id = ?", (sale_id,))
+    from app.modules import studio
+    studio.sale_removed(sale_id)
     return {"table": "restore", "ids": ids, "sale": sale, "taken": taken}
 
 
@@ -554,7 +560,7 @@ def _find_item(name: str | None, item_id: int | None) -> dict | None:
        "item_id": {"type": "integer"}, "project": {"type": "string"}, "date": {"type": "string"}},
       required=["name", "price"], fast=True)
 def sell(name: str, price: float, quantity: int = 1, fees: float = 0, platform: str = "", account: str | None = None,
-         pending: bool = False, item_id: int | None = None, project: str | None = None, date: str | None = None) -> dict:
+         pending: bool = False, item_id: int | None = None, project: str | None = None, date: str | None = None, buyer: str = "") -> dict:
     db = get_db()
     qty = max(1, int(quantity))
     total = to_minor(price)
@@ -574,7 +580,7 @@ def sell(name: str, price: float, quantity: int = 1, fees: float = 0, platform: 
         sid = db.insert("sales", {"project_id": proj["id"] if proj else None, "item_id": item["id"] if item else None, "name": item["name"] if item else name,
                                   "qty": qty, "unit_price_minor": total // qty, "total_minor": total, "fees_minor": fee,
                                   "cost_total_minor": cost, "profit_minor": profit,
-                                  "status": "pending" if pending else "settled", "platform": platform or "",
+                                  "status": "pending" if pending else "settled", "platform": platform or "", "buyer": buyer,
                                   "date_sold": day, "account_id": acc["id"],
                                   "settled_at": None if pending else day})
         if item:

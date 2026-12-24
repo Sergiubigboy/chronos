@@ -4,18 +4,19 @@ import { toast } from "../lib/toast";
 import { go } from "../lib/nav";
 import { getTheme, setTheme, Theme } from "../lib/theme";
 import { Icon } from "../components/Icon";
+import { Cal, CalendarSetup, ShortcutSetup } from "../components/PhoneSetup";
 import { PrinterSetup } from "../components/PrinterSetup";
 import { PageHead, Seg, Stepper, Toggle, Waiting } from "../components/ui";
 
-type Pref = { key: string; type: string; label: string; group: string; help?: string; value: any; min?: number; max?: number; step?: number; choices?: string[] };
-type S = { prefs: Pref[]; usage: { message: string }; integrations: { name: string; ok: boolean; hint: string }[]; rituals: Record<string, string>; backups: string[] };
+type Pref = { key: string; type: string; label: string; group: string; help?: string; value: any; min?: number; max?: number; step?: number; unit?: string; choices?: string[] };
+type S = { calendars: Cal[]; prefs: Pref[]; usage: { message: string }; integrations: { name: string; ok: boolean; hint: string }[]; rituals: Record<string, string>; backups: string[] };
 
 const CHOICE_RO: Record<string, string> = { auto: "auto", gentle: "blând", normal: "normal", firm: "ferm", "1": "doar mesaj", "2": "normal", "3": "insistent" };
 const STEP_RO = ["Telegram", "Voce", "Lumini", "Insistă", "Ratat"];
-const ORDER = ["Cât insistă", "Planuri", "Ritualuri", "Voce", "Imprimantă", "Mâncare", "Costuri", "Schimbări în cod", "General"];
+const ORDER = ["Cât insistă", "Planuri", "Ritualuri", "Voce", "Bani", "Imprimantă", "Mâncare", "Costuri", "Schimbări în cod", "General"];
 const ABOUT: Record<string, string> = {
   "Cât insistă": "amânări, pași, ton", Planuri: "când îți amintește, ce învață", Ritualuri: "dimineața, seara, rapoarte", Voce: "când închide singur",
-  Imprimantă: "ce printează, când e gata", Mâncare: "mese și calorii", Costuri: "limite pe zi", "Schimbări în cod": "actualizări și modificări", General: "numele lui",
+  Bani: "bugetul pe lună", Imprimantă: "ce printează, când e gata", Mâncare: "mese și calorii", Costuri: "limite pe zi", "Schimbări în cod": "actualizări și modificări", General: "numele lui",
 };
 const WEEK: [string, string][] = [["MO", "luni"], ["TU", "marți"], ["WE", "miercuri"], ["TH", "joi"], ["FR", "vineri"], ["SA", "sâmbătă"], ["SU", "duminică"]];
 const RITUALS: Record<string, [string, string][]> = {
@@ -68,6 +69,9 @@ export function Settings() {
         </Fold>
       ))}
 
+      <Fold title="Calendar" about={s.calendars.length ? s.calendars.map((c) => c.name).join(", ") : "Google sau iCloud, doar citire"}><CalendarSetup list={s.calendars} onChange={load} /></Fold>
+      <Fold title="Scurtătură iPhone" about="vorbești cu el prin Siri"><ShortcutSetup /></Fold>
+
       <Fold title="Conexiuni" about={`${s.integrations.filter((i) => i.ok).length} din ${s.integrations.length} pornite`}>
         <ul className="lines">{s.integrations.map((i) => (
           <li className="line" key={i.name}><span className="grow"><span className="t">{i.name}</span>{!i.ok && <span className="sub">lipsește {i.hint}</span>}</span><span className={`v ${i.ok ? "good" : "muted"}`}>{i.ok ? "pornit" : "oprit"}</span></li>
@@ -88,7 +92,7 @@ export function Settings() {
 
 function Control({ p, set }: { p: Pref; set: (v: unknown) => void }) {
   if (p.type === "bool") return <Toggle label={p.label} on={!!p.value} onChange={set} />;
-  if (p.type === "int" || p.type === "float") return <Stepper label={p.label} value={Number(p.value)} min={p.min} max={p.max} step={p.step || 1} fmt={p.type === "float" ? (v) => `${v.toFixed(2).replace(".", ",")} $` : undefined} onChange={set} />;
+  if (p.type === "int" || p.type === "float") return <Stepper label={p.label} value={Number(p.value)} min={p.min} max={p.max} step={p.step || 1} fmt={p.type === "float" ? (v) => `${v.toFixed(2).replace(/0$/, "").replace(/\.0$/, "").replace(".", ",")} ${p.unit || "$"}` : undefined} onChange={set} />;
   if (p.type === "choice") return <Seg label={p.label} value={String(p.value)} options={p.choices!.map((c) => [c, CHOICE_RO[c] || c])} onChange={set} />;
   if (p.type === "ladder") return <Ladder value={String(p.value)} onChange={set} />;
   if (p.type === "times") return <Times value={String(p.value)} onChange={set} />;

@@ -332,7 +332,9 @@ def add(title: str, when: str | None = None, until: str | None = None, repeat: s
         raise ToolError("Ora e deja trecută.")
     pid = _create_plan(title, d, at, win, strict=int(bool(strict)), importance=importance, proof=proof, notes=notes,
                        origin=origin, source=src)
-    return {"message": f"Notat: {title} – {when_text(d, at, win)}.", "id": pid}
+    from app.modules import agenda
+    clash = agenda.clash(at)
+    return {"message": f"Notat: {title} – {when_text(d, at, win)}." + (f" Atunci ai în calendar „{clash}”." if clash else ""), "id": pid}
 
 
 def when_text(d: date, at: datetime | None, until: datetime | None = None) -> str:
@@ -1102,5 +1104,6 @@ def day_view(d: date | None = None) -> dict:
     items.sort(key=lambda x: (x["time"] is None, x["time"] or "", x["id"]))
     did = [{"title": m["title"], "time": m["ts"][11:16] if m["time_known"] else None, "source": m["source"]}
            for m in db.all("SELECT * FROM moments WHERE day = ? AND source != 'plan' ORDER BY ts", (d.isoformat(),))]
-    return {"day": d.isoformat(), "items": items, "did": did,
+    from app.modules import agenda
+    return {"day": d.isoformat(), "items": items, "did": did, "events": agenda.events(d),
             "sunrise": house.sun_time(d).strftime("%H:%M"), "sunset": house.sun_time(d, "sunset").strftime("%H:%M")}

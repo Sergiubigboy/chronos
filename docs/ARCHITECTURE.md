@@ -25,7 +25,9 @@ Telegram, the web PWA and voice on the Raspberry Pi.
         └──────────┬──────────┘
                    │
    modules: finance, journal, plans (+ actions),  meals, health, home,
-            transit, memory, dev, printer               app/modules
+            transit, memory, dev, printer, lists, dates,
+            bills, studio, work, rules, agenda, noticed,
+            recall                                      app/modules
    integrations: wled, home_assistant, music, gtfs, weather, telegram, voice
                  (each with a simulator), bambu                         app/integrations
                    │

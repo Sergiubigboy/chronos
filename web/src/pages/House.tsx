@@ -4,12 +4,13 @@ import { useData } from "../lib/live";
 import { cap } from "../lib/fmt";
 import { go } from "../lib/nav";
 import { Icon } from "../components/Icon";
-import { PageHead, Section, Seg, Toggle, Waiting } from "../components/ui";
+import { openTalk } from "../lib/talk";
+import { PageHead, Section, Seg, Sheet, Toggle, Waiting } from "../components/ui";
 
 type S = { lights: { on: boolean; bri: number; rgb: number[] }; music: { state: string | null; title?: string | null; volume?: number | null };
   ac: { state: string | null; target?: number | null; current?: number | null }; presence: boolean | null;
   weather: { temp: number | null; desc: string | null; max: number | null; min: number | null; rain_pct: number | null; sunrise: string | null; sunset: string | null };
-  scenes: string[]; simulated: { wled: boolean; ha: boolean } };
+  rules: { id: number; title: string; when: string; does: string; active: boolean }[]; scenes: string[]; simulated: { wled: boolean; ha: boolean } };
 const SWATCH: [string, string][] = [["cald", "#ffaa5a"], ["alb", "#fff6ea"], ["roșu", "#ff3b1f"], ["portocaliu", "#ff7a1a"], ["verde", "#3bd47a"], ["albastru", "#2f6bff"], ["mov", "#9a4dff"]];
 type AcMode = "off" | "heat" | "cool" | "auto";
 
@@ -17,6 +18,8 @@ export function House() {
   const { data, error, reload } = useData<S>("/api/home", ["tool", "plan", "presence"]);
   const [bri, setBri] = useState(50);
   const [query, setQuery] = useState("");
+  const [rule, setRule] = useState<number | null>(null);
+  const [sure, setSure] = useState(false);
   useEffect(() => { if (data) setBri(Math.max(1, Math.round(data.lights.bri / 2.55))); }, [data?.lights.bri]); // eslint-disable-line react-hooks/exhaustive-deps
   const run = async (name: string, args: Record<string, unknown>) => { await act(name, args); reload(); };
   const back = { label: "Tu", go: () => go("tu") };
@@ -24,6 +27,7 @@ export function House() {
   const w = data.weather, ac = data.ac, sim = data.simulated;
   const glow = data.lights.on ? `rgb(${data.lights.rgb.join(" ")})` : undefined;
   const target = ac.target || 22;
+  const picked = data.rules.find((r) => r.id === rule);
   return (
     <>
       <PageHead title="Casă" back={back} sub={w.temp === null ? "Nu știu vremea acum." : `Afară ${w.temp}°, ${w.desc}. Azi între ${w.min}° și ${w.max}°${w.rain_pct && w.rain_pct >= 30 ? `, ${w.rain_pct}% ploaie` : ""}.`} />
@@ -53,6 +57,22 @@ export function House() {
           <button className="icon-btn" aria-label="Mai rece" onClick={() => run("home_ac", { mode: ac.state, temperature: target - 1 })}>−</button><b className="v">{target}°</b>
           <button className="icon-btn" aria-label="Mai cald" onClick={() => run("home_ac", { mode: ac.state, temperature: target + 1 })}>+</button></div>}
       </Section>
+
+      <Section title="Reguli">
+        {!data.rules.length && <p className="empty">Spune „când ajung la birou după 18, pune lumina caldă” și casa face singură de atunci.</p>}
+        <ul className="lines">{data.rules.map((r) => (
+          <li className="line" key={r.id}><button className="grow" onClick={() => { setSure(false); setRule(r.id); }}><span className={`t ${r.active ? "" : "muted"}`}>{r.title}</span><span className="sub">{cap(r.when)}: {r.does}</span></button>
+            <Toggle label={r.title} on={r.active} onChange={(v) => run("rules_update", { id: r.id, active: v })} /></li>
+        ))}</ul>
+        {data.rules.length > 0 && <div className="chips"><button className="chip" onClick={() => openTalk("text")}>+ altă regulă</button></div>}
+      </Section>
+      {picked && (
+        <Sheet open onClose={() => setRule(null)} title={picked.title}>
+          <p className="sheet-sub">{cap(picked.when)}: {picked.does}.</p>
+          <button className="btn wide" onClick={() => run("rules_run", { id: picked.id })}>Încearc-o acum</button>
+          <button className="btn quiet wide danger-text" onClick={() => { if (!sure) return setSure(true); setRule(null); run("rules_update", { id: picked.id, delete: true }); }}>{sure ? "Sigur?" : "Șterge regula"}</button>
+        </Sheet>
+      )}
 
       {data.presence !== null && <p className="note">{data.presence ? "Ești la birou." : "Nu e nimeni la birou."}</p>}
     </>

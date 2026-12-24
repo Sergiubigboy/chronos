@@ -44,6 +44,9 @@ SCHEMA: dict[str, dict] = {
     "ritual_evening": {"type": "bool", "group": "Ritualuri", "label": "Planificarea de seară"},
     "ritual_weekly": {"type": "bool", "group": "Ritualuri", "label": "Raportul săptămânal"},
     "ritual_money": {"type": "bool", "group": "Ritualuri", "label": "Rapoartele de bani (săptămânal, lunar)"},
+    # printer
+    "printer_notify": {"type": "bool", "group": "Imprimantă", "label": "Îmi scrie când e gata sau se oprește",
+                       "help": "între 23 și 8 mesajul vine fără sunet"},
     # food
     "food_tracking": {"type": "bool", "group": "Mâncare", "label": "Ține socoteala mâncării și a caloriilor",
                       "help": "oprit = nu aduce vorba de mâncare și nu apare pe site"},
@@ -69,7 +72,7 @@ def _defaults() -> dict[str, Any]:
         "escalation_minutes": s.escalation_minutes, "ladder_voice": True, "ladder_led": True, "tone": "auto",
         "referee_enabled": False, "flex_checkpoints": "12:00,17:00,20:30", "day_end": "23:30",
         "learn_habits": True, "learn_min_days": 3, "voice_idle_end_s": 8, "dev_enabled": s.dev_mode_enabled, "dev_auto_apply": True, "dev_auto_push": True, "auto_update": True, "update_check_min": 15, "ritual_morning": True, "ritual_evening": True, "ritual_weekly": True,
-        "ritual_money": True, "food_tracking": False, "style": "", "meals_enabled": False, "meals_importance": "2", "kcal_target": s.kcal_target,
+        "ritual_money": True, "printer_notify": True, "food_tracking": False, "style": "", "meals_enabled": False, "meals_importance": "2", "kcal_target": s.kcal_target,
         "proactive_max_per_day": s.proactive_max_per_day, "voice_daily_cost_limit_usd": s.voice_daily_cost_limit_usd,
         "tts_daily_cost_limit_usd": s.tts_daily_cost_limit_usd, "assistant_name": s.assistant_name,
     }

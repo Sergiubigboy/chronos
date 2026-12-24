@@ -138,7 +138,7 @@ def prefs_list() -> dict:
     return {"prefs": items, "message": "; ".join(f"{i['label']}: {i['value']}" for i in items)}
 
 
-@tool("system_diagnose", "Verifică tot ce folosesc: LED-uri, Home Assistant, muzica, Gemini, Claude, Telegram. "
+@tool("system_diagnose", "Verifică tot ce folosesc: LED-uri, Home Assistant, muzica, Gemini, Claude, Telegram, imprimanta. "
       "Folosește-o când ceva nu merge, înainte să ghicești.", fast=True)
 async def diagnose() -> dict:
     from app import diag

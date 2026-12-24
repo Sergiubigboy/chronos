@@ -224,7 +224,7 @@ def mark_seen() -> None:
 
 def context_line() -> str:
     from app.modules import meals
-    from app.modules import plans as pl
+    from app.modules import plans as pl, printer
     now = clock.now()
     pl.materialize()
     open_ = get_db().all("SELECT id, title, at, state FROM plans WHERE mine = 1 AND (state IN ('active','postponed') OR "
@@ -238,7 +238,7 @@ def context_line() -> str:
     style = f"; cum vrea să-i vorbești: {prefs.get('style')}" if prefs.get("style") else ""
     days = ["luni", "marți", "miercuri", "joi", "vineri", "sâmbătă", "duminică"]
     return (f"[context: {days[now.weekday()]} {now:%Y-%m-%d %H:%M}; ton: {pl.tone()}; amânări rămase: {pl.tokens_left()}; "
-            f"planuri azi: {oc}{food}{style}]")
+            f"planuri azi: {oc}{printer.context()}{food}{style}]")
 
 
 class Brain:

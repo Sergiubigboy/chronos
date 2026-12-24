@@ -18,12 +18,13 @@ type T = {
   money: { today_out: number; today_in: number; month_out: number; month_in: number; goal: { pct: number } };
   food: { kcal_mid: number; target: number; meals: number } | null;
   bus: null | { message?: string };
+  printer: null | { active: boolean; online: boolean; job: string; line: string; percent?: number };
   away: null | { end_day: string };
 };
 type Weather = { temp: number | null; desc: string | null; max: number | null; min: number | null; rain_pct: number | null };
 
 export function Today() {
-  const { data, error, reload } = useData<T>("/api/today", ["tool", "plan", "notify"]);
+  const { data, error, reload } = useData<T>("/api/today", ["tool", "plan", "notify", "printer"]);
   const { data: sky } = useData<Weather>("/api/weather", []);
   const [sel, setSel] = useState<number | null>(null);
   const now = useMinute();
@@ -123,6 +124,8 @@ export function Today() {
             <span className="v"><span className="meter" aria-hidden="true"><i style={{ width: `${Math.max(1, Math.min(100, data.money.goal.pct))}%` }} /></span>{String(data.money.goal.pct).replace(".", ",")}%</span></button>
           {data.food && <button className="glance-row" onClick={() => go("tu")}><span>Mâncare</span>
             <span className="v">{data.food.meals ? `${data.food.kcal_mid} din ${data.food.target} kcal` : "nicio masă notată"}</span></button>}
+          {data.printer && <div className="glance-row"><span className="cut">{data.printer.job || "Imprimanta"}</span>
+            <span className="v">{data.printer.online ? data.printer.line : "nu răspunde"}</span></div>}
           {data.bus?.message && <div className="glance-row"><span>Autobuz</span><span className="v wrap">{data.bus.message}</span></div>}
         </div>
       </Section>

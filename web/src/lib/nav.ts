@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 // Four places, each with one meaning: Azi (what's next), Bani (projects), Jurnal (what was), Tu (what Kairo learned).
-// Sub-pages hang under them: bani/<project>, tu/setari, tu/casa.
+// Sub-pages hang under them: azi/liste, azi/cauta, bani/<project>, tu/setari, tu/casa, tu/cifre.
 export type Page = "azi" | "bani" | "jurnal" | "tu";
 export type Route = { page: Page; sub: string | null };
 export const PAGES: { id: Page; label: string; icon: string }[] = [

@@ -5,9 +5,11 @@ import { go } from "../lib/nav";
 import { cap, count, relDay } from "../lib/fmt";
 import { openTalk } from "../lib/talk";
 import { toast } from "../lib/toast";
+import { Ahead, Bill, Bills, Forecast } from "../components/Bills";
 import { Chart } from "../components/Chart";
 import { Icon } from "../components/Icon";
 import { Account, AccountSheet, AddMoney, Item, SellSheet, Tx, TxSheet } from "../components/MoneyForms";
+import { Hours, Orders, StudioData, Workshop } from "../components/Studio";
 import { Empty, Money as M, PageHead, Section, Sheet, Waiting } from "../components/ui";
 
 /* Money = projects. Every leu belongs to one (Personal is a project too); stock and sales live inside
@@ -21,7 +23,7 @@ type Ov = {
   goal: { pct: number; have_eur_minor: number; goal_eur_minor: number; days_left: number; needed_per_month_eur_minor: number; pace_per_month_eur_minor: number | null };
   in_minor: number; out_minor: number; projects: Proj[]; transactions: Tx[];
   debts: { debts: { id: number; person: string; direction: string; amount_minor: number; reason: string }[] };
-  series: { date: string; total_minor: number }[];
+  series: { date: string; total_minor: number }[]; bills: Bill[]; forecast: Forecast;
 };
 const OVERVIEW = "/api/finance/overview?period=month";
 
@@ -61,6 +63,9 @@ export function Money() {
         <div className="chips">{idle.map((p) => <button key={p.id} className="chip" onClick={() => go("bani", p.slug)}>{p.name}</button>)}
           <button className="chip" onClick={() => openTalk("text")}>+ proiect nou</button></div>
       </Section>
+
+      <Ahead f={data.forecast} />
+      <Bills bills={data.bills} />
 
       <Section title="Unde sunt banii" right={<M minor={data.total_minor} />}>
         <ul className="lines">
@@ -159,7 +164,7 @@ function Moves({ first, ov, project, title = "Mișcări" }: { first: Tx[]; ov: O
   );
 }
 
-type Detail = {
+type Detail = StudioData & {
   project: Proj; items: Item[];
   sales: { id: number; name: string; qty: number; total_minor: number; profit_minor: number; status: string; platform: string; date_sold: string }[];
   stock_cost_minor: number; pending_minor: number; transactions: Tx[]; categories: { c: string; s: number }[];
@@ -168,6 +173,7 @@ type Detail = {
 export function Project({ slug }: { slug: string }) {
   const { data, error, reload } = useData<Detail>(`/api/finance/project/${encodeURIComponent(slug)}`, ["tool"]);
   const { data: ov } = useData<Ov>(OVERVIEW, ["tool"]);
+  const { data: day } = useData<{ work: null | { slug: string; minutes: number } }>("/api/today", ["tool"]);
   const [add, setAdd] = useState(false);
   const [sell, setSell] = useState<Item | null>(null);
   const back = { label: "Bani", go: () => go("bani") };
@@ -184,6 +190,10 @@ export function Project({ slug }: { slug: string }) {
         <div><dt>De la început</dt><dd className={!personal && p.profit_minor > 0 ? "good" : ""}><M minor={personal ? -p.spent : p.profit_minor} sign={!personal} /></dd>
           <p>{personal ? "cheltuit" : "profit, fără marfa nevândută"}</p></div>
       </dl>
+
+      <Orders orders={data.orders} closed={data.closed} shop={p.slug === "print3d"} />
+      {!personal && <Hours slug={p.slug} work={data.work} running={day?.work || null} />}
+      {p.slug === "print3d" && <Workshop d={data} />}
 
       {!personal && (
         <Section title="Pe stoc" right={data.stock_cost_minor ? <M minor={data.stock_cost_minor} /> : undefined}>

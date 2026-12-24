@@ -44,14 +44,21 @@ async def morning_briefing(voice: bool = False) -> str:
                 break
     except Exception:  # noqa: BLE001
         pass
+    from app.modules import agenda, noticed
+    events = agenda.text(agenda.events(clock.today())) or "nimic"
+    notes = noticed.line() or "nimic"
     otd = journal.on_this_day()
     memory = f"Din jurnal, {otd['message'][:200]}" if otd["memories"] else ""
     days = ["luni", "marți", "miercuri", "joi", "vineri", "sâmbătă", "duminică"]
     d = clock.today()
     text = await _brain().complete(prompt("morning", date=f"{days[d.weekday()]} {d:%d.%m}", weather=weather.text(w),
-                                          commitments=com, money=money, bus=bus, memory=memory, tone=cm.tone()))
+                                          commitments=com, events=events, notes=notes, money=money, bus=bus, memory=memory, tone=cm.tone()))
     if not text:
         text = f"Bună dimineața. {weather.text(w).capitalize()}. Azi: {com}."
+        if events != "nimic":
+            text += f" În calendar: {events}."
+        if notes != "nimic":
+            text += f" De ținut minte: {notes}."
         if memory:
             text += f" {memory}"
     send(text, kind="briefing", voice=voice)
@@ -69,6 +76,8 @@ async def evening_planning() -> str:
     tomorrow = [f"{(r['at'] or '')[11:16] or 'oricând'} {r['title']}" for r in db.all(
         "SELECT title, at FROM plans WHERE day=? AND mine = 1 AND state IN ('planned','postponed') ORDER BY at IS NULL, at",
         ((t + timedelta(days=1)).isoformat(),))]
+    from app.modules import agenda
+    tomorrow += [f"{e['time'] or 'toată ziua'} {e['title']} (calendar)" for e in agenda.events(t + timedelta(days=1))]
     k = meals.today_kcal()
     food = f", a mâncat ~{k['kcal_mid']} kcal din {k['target']}" if prefs.get("food_tracking") else ""
     text = await _brain().complete(prompt("evening", missed=", ".join(missed) or "niciunul", done=s["done"],
@@ -109,6 +118,14 @@ async def money_report(period: str) -> str:
     from app.modules import finance
     text = finance.report_text(period)
     send(text, kind="money_report")
+    return text
+
+
+async def year_recap() -> str:
+    from app.modules import recall
+    year = str(clock.today().year)
+    text = f"Anul tău în cifre. {recall.recap_text(recall.recap(year))} Tot anul e în aplicație, la Tu, „{year} în cifre”."
+    send(text, kind="year")
     return text
 
 

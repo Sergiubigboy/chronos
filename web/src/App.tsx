@@ -12,6 +12,9 @@ import { Journal } from "./pages/Journal";
 import { You } from "./pages/You";
 import { Settings } from "./pages/Settings";
 import { House } from "./pages/House";
+import { Lists } from "./pages/Lists";
+import { Search } from "./pages/Search";
+import { Recap } from "./pages/Recap";
 import { Desk } from "./pages/Desk";
 
 type Status = { authed: boolean; name: string; pin_len: number };
@@ -80,10 +83,10 @@ function Shell({ name }: { name: string }) {
     if (t && el?.showPopover) { try { el.hidePopover(); } catch { /* not shown */ } el.showPopover(); }
   }, [t]);
 
-  const body = page === "azi" ? <Today />
+  const body = page === "azi" ? (sub === "liste" ? <Lists /> : sub === "cauta" ? <Search /> : <Today />)
     : page === "bani" ? (sub ? <Project key={sub} slug={sub} /> : <Money />)
     : page === "jurnal" ? <Journal key={sub || ""} day={sub} />
-    : sub === "setari" ? <Settings /> : sub === "casa" ? <House /> : <You />;
+    : sub === "setari" ? <Settings /> : sub === "casa" ? <House /> : sub === "cifre" ? <Recap /> : <You />;
 
   // tap = talk; hold = type
   const letGo = () => { if (press.current) { clearTimeout(press.current); press.current = null; return true; } return false; };

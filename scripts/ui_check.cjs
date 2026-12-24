@@ -206,6 +206,64 @@ const ok = (what, pass, more = "") => { if (!pass) bad++; console.log(`${pass ? 
     await p.unroute("**/api/**");
   });
 
+  await step("what Kairo noticed", async () => {
+    await p.goto(U + "/"); await p.waitForSelector(".seen li");
+    const first = await p.locator(".seen b").first().innerText();
+    await p.locator(".seen .icon-btn").first().click();
+    await p.waitForTimeout(500);
+    ok("a hidden card leaves the page", (await p.locator(".seen b").first().innerText()) !== first);
+    await p.click('.running .btn');
+    await p.waitForSelector(".running", { state: "detached" });
+    ok("the work clock stops", (await today()).work === null);
+  });
+
+  await step("lists", async () => {
+    const list = async () => (await get("/api/lists")).lists[0];
+    await p.goto(U + "/azi/liste");
+    await p.locator(".list-add input").first().fill("mere, pere");
+    await p.keyboard.press("Enter");
+    await p.waitForSelector('.plan:has-text("pere")');
+    ok("two things typed are two lines", (await list()).items.some((i) => i.text === "mere"));
+    await p.click('[aria-label="Bifează: mere"]');
+    await p.waitForSelector('[aria-label="Pune înapoi: mere"]');
+    ok("a tap ticks it off", (await list()).items.find((i) => i.text === "mere").done);
+  });
+
+  await step("search", async () => {
+    await p.goto(U + "/azi/cauta");
+    await p.fill(".search input", "chirie");
+    await p.waitForTimeout(500);
+    await p.fill(".search input", "andrei");
+    await p.click('.line:has-text("Ziua lui Andrei")');
+    await p.waitForSelector('h1:text-is("Tu")');
+    ok("a result opens its page", true);
+  });
+
+  await step("bills and orders", async () => {
+    await p.goto(U + "/bani");
+    await p.click('.line:has-text("Chirie")');
+    await p.click('dialog .btn.primary');
+    await p.waitForSelector("dialog", { state: "detached" });
+    ok("a paid bill moves to next month", (await get("/api/finance/overview?period=month")).bills.find((x) => x.name === "Chirie").next_date === "2027-01-18");
+    await p.goto(U + "/bani/print3d");
+    await p.click('.line:has-text("Vlad") .btn');
+    await p.waitForTimeout(500);
+    const pr = await get("/api/finance/project/print3d");
+    ok("a delivered order becomes a sale", pr.sales.some((x) => /organizator/i.test(x.name)) && !pr.orders.some((o) => /Vlad/.test(o.label)));
+  });
+
+  await step("house rules and the recap", async () => {
+    await p.goto(U + "/tu/casa");
+    await p.click('[role=switch][aria-label="Print gata"]');
+    await p.waitForTimeout(400);
+    ok("a rule switches off", (await get("/api/home")).rules.find((r) => r.title === "Print gata").active === false);
+    await p.goto(U + "/tu/cifre"); await p.waitForSelector(".tally li");
+    await p.click('.seg button:text-is("Anul")');
+    await p.click('.year-bars button >> nth=10');
+    await p.waitForSelector('h1:text-is("Noiembrie")');
+    ok("a month of the year opens", true);
+  });
+
   // laptop: keyboard
   await step("keyboard", async () => {
     const d = await c.newPage();
@@ -222,7 +280,7 @@ const ok = (what, pass, more = "") => { if (!pass) bad++; console.log(`${pass ? 
 
   for (const vp of [{ width: 320, height: 640 }, { width: 768, height: 1024 }, { width: 1100, height: 800 }]) {
     const d = await c.newPage(); await d.setViewportSize(vp);
-    for (const u of ["/", "/bani", "/bani/pokemon", "/jurnal", "/tu", "/tu/setari", "/tu/casa"]) {
+    for (const u of ["/", "/bani", "/bani/pokemon", "/jurnal", "/tu", "/tu/setari", "/tu/casa", "/tu/cifre", "/azi/liste", "/azi/cauta", "/bani/print3d"]) {
       await d.goto(U + u); await d.waitForTimeout(250);
       const o = await d.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       if (o > 0) ok(`${u} fits ${vp.width}px`, false, `+${o}px`);

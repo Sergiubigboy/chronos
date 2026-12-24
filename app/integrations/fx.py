@@ -7,7 +7,7 @@ import re
 import httpx
 
 log = logging.getLogger("kairo.fx")
-URL = "https://www.bnr.ro/nbrfxrates.xml"
+URLS = ("https://curs.bnr.ro/nbrfxrates.xml", "https://www.bnr.ro/nbrfxrates.xml")   # the site moved; the old address now shows a page
 
 
 def parse(xml: str) -> tuple[str, float] | None:
@@ -19,14 +19,17 @@ def parse(xml: str) -> tuple[str, float] | None:
 
 async def refresh() -> float | None:
     from app.modules.finance import set_fx_rate
-    try:
-        async with httpx.AsyncClient(timeout=10, follow_redirects=True) as c:
-            r = await c.get(URL)
-            r.raise_for_status()
-        got = parse(r.text)
-    except httpx.HTTPError as e:
-        log.warning("BNR: %s", e)
-        return None
+    got = None
+    async with httpx.AsyncClient(timeout=10, follow_redirects=True) as c:
+        for url in URLS:
+            try:
+                r = await c.get(url)
+                r.raise_for_status()
+                got = parse(r.text)
+            except httpx.HTTPError as e:
+                log.warning("BNR: %s", e)
+            if got:
+                break
     if not got or not 3 < got[1] < 10:   # a changed page must not touch the books
         return None
     set_fx_rate(*got)

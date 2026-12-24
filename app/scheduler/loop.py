@@ -131,6 +131,14 @@ class Scheduler:
             spawn(rituals.money_report("last_week"))
         if prefs.get("ritual_money") and _ritual_due("money_monthly", t["money_monthly"], now):
             spawn(rituals.money_report("last_month"))
+        if now.month == 12 and _ritual_due("year", "31 12:00", now):
+            spawn(rituals.year_recap())
+        from app.modules import agenda, bills, rules
+        did += [f"rule:{r}" for r in rules.tick(now)]
+        if now.hour >= 9:
+            for text in bills.note_automatic():
+                send(text, buttons=[[{"text": "Anulează", "data": "undo:0"}]], kind="bill")
+        spawn(agenda.refresh())
         await self._presence()
         return did
 
@@ -143,6 +151,8 @@ class Scheduler:
         if p is not None and self._last_presence is not None and p != self._last_presence:
             state = "arrive" if p else "leave"
             bus.publish("presence", {"state": state})
+            from app.modules import rules
+            rules.fire(state)
         self._last_presence = p
 
     async def run(self) -> None:

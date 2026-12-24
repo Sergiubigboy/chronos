@@ -7,6 +7,7 @@ const P: Record<string, string> = {
   plus: "M12 5v14M5 12h14",
   commit: "M5 12.5l4 4L19 7",
   routine: "M3 12h4l2-5 4 10 2-5h6",
+  chart: "M4 20h16M7 16v-5M12 16V5M17 16v-8",
   home: "M4 11l8-6 8 6v8H4zM10 19v-5h4v5",
   settings: "M4 7h10M18 7h2M4 17h4M12 17h8M14 5v4M8 15v4",
   body: "M12 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM6 10h12M12 10v10M9 20l3-5 3 5",

@@ -118,3 +118,20 @@ Assumptions taken while building without asking (BRIEF rule 2). Newest at the bo
     the printer answers. It is sent only to private addresses; the printer's certificate is self-signed, so it is not verified.
 47. **One message per event**: done, paused, failed. A print he cancels himself is not reported. The last state is saved, so a
     print that ends during a restart is still announced. `printer_status` answers everything else.
+
+## Everyday round (24 December 2026)
+48. **"Kairo noticed" is found by code, not by the model** (`noticed.py`). At most three lines on Azi, each with the button that
+    settles it, and the same lines in the morning briefing. It never sends messages of its own; hidden lines come back later if still true.
+49. **A bill is closed by saying it was paid.** "Am dat 40 pe Netflix" matches the open bill; undoing the money reopens it. A bill
+    marked automatic is noted by itself on its day, with an undo button. Subscriptions are suggested only after three regular months.
+50. **The forecast is arithmetic and says so**: what he has, plus known bills, minus an ordinary day times the days left.
+51. **An order becomes a sale when it is delivered**, never earlier. Taking the sale back reopens the order.
+52. **Hours count money only from the month hours were first noted**, so old costs do not make an hour look bad.
+53. **House rules are data run by code.** One event, a time window, the same steps as plans. Sleep mode and pause silence them, and
+    the presence sensor has a ten minute cooldown. Events missed by more than 20 minutes wait for the next day.
+54. **The calendar is read only**, through its private iCal link, kept in the local database and never logged or returned by the API.
+    Only public https hosts are fetched, redirects included.
+55. **The iPhone shortcut has its own key** (`/api/say`). The key can only talk to Kairo, is sent in a header, and one tap replaces it.
+    An answer slower than 40 seconds arrives as a message.
+56. **Voice gets only the quick new tools directly**; analysis (recap, search, prices, reports) goes through `ask_brain`, so the
+    realtime model keeps a short list.

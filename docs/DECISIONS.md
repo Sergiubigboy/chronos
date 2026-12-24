@@ -96,3 +96,42 @@ Assumptions taken while building without asking (BRIEF rule 2). Newest at the bo
     branch, fast-forwards (or merges its own unpushed dev commits), reinstalls if `pyproject.toml` changed, rebuilds
     the site, restarts, and rolls back if the start fails. It never updates over files edited by hand. Dev changes run
     one at a time; a change whose tests fail is retried on top of newer code (`dev_retry`).
+35. **v3: the day as light** (22 Dec, Sergiu asked for the new model's own view of everything). New look in `DESIGN.md`;
+    the numbered sections, mono labels and the day rail are gone. Pages and the "you talk, Kairo fills in" model stay.
+36. **Everything filled in by Kairo is correctable by hand**, from the row itself: movements, balances, transfers, stock, debts,
+    plans, habits, journal entries. Reversible actions offer *Anulează* in the toast instead of asking first.
+37. **A promise can be reopened the same day** (`plans_reopen`), except after an emergency exit. Moving a plan that is more
+    than an hour away is free; later than that it costs a postponement.
+38. **Spoken turns are messages.** What was said by voice is kept in the same conversation, and an answer that arrives after
+    you hung up is sent to you instead of being lost.
+39. **The conversation sits beside the page** on wide screens, and over it on the phone.
+40. **The journal is not shown on `/birou`**: the big screen faces the room and there is nothing there to type a PIN with.
+41. **Only his own promises are strict.** What other people schedule (school, doctor, rehearsals) is a reminder: it moves freely.
+    `plans_postpone(changed_by_others=true)` turns a strict plan into one. Only strict plans spend postponements.
+42. **Food is off until he turns it on** (`food_tracking`): not in the context, the messages or the site.
+43. **Who he is lives in memory, not in the prompt.** The prompt is in a public repo; facts come from `data/` and he can
+    correct them by talking. `finance_archive_project` puts away a project that isn't his.
+44. **Changing its own code is a setting** (`dev_enabled`). Its commits carry only an id, never his words, because the repo may be public.
+45. **The printer is only read, over the local network.** Kairo listens to the Bambu MQTT reports (port 8883) and never sends
+    a command except "send me the full state". Reading does not need Developer Mode, so the printer stays on its cloud and app.
+46. **The access code is typed in Settings, not in `.env` or the chat.** It is tried first and kept in the local database only if
+    the printer answers. It is sent only to private addresses; the printer's certificate is self-signed, so it is not verified.
+47. **One message per event**: done, paused, failed. A print he cancels himself is not reported. The last state is saved, so a
+    print that ends during a restart is still announced. `printer_status` answers everything else.
+
+## Everyday round (24 December 2026)
+48. **"Kairo noticed" is found by code, not by the model** (`noticed.py`). At most three lines on Azi, each with the button that
+    settles it, and the same lines in the morning briefing. It never sends messages of its own; hidden lines come back later if still true.
+49. **A bill is closed by saying it was paid.** "Am dat 40 pe Netflix" matches the open bill; undoing the money reopens it. A bill
+    marked automatic is noted by itself on its day, with an undo button. Subscriptions are suggested only after three regular months.
+50. **The forecast is arithmetic and says so**: what he has, plus known bills, minus an ordinary day times the days left.
+51. **An order becomes a sale when it is delivered**, never earlier. Taking the sale back reopens the order.
+52. **Hours count money only from the month hours were first noted**, so old costs do not make an hour look bad.
+53. **House rules are data run by code.** One event, a time window, the same steps as plans. Sleep mode and pause silence them, and
+    the presence sensor has a ten minute cooldown. Events missed by more than 20 minutes wait for the next day.
+54. **The calendar is read only**, through its private iCal link, kept in the local database and never logged or returned by the API.
+    Only public https hosts are fetched, redirects included.
+55. **The iPhone shortcut has its own key** (`/api/say`). The key can only talk to Kairo, is sent in a header, and one tap replaces it.
+    An answer slower than 40 seconds arrives as a message.
+56. **Voice gets only the quick new tools directly**; analysis (recap, search, prices, reports) goes through `ask_brain`, so the
+    realtime model keeps a short list.

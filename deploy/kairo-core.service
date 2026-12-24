@@ -9,6 +9,7 @@ WorkingDirectory=__DIR__
 ExecStart=__DIR__/.venv/bin/python -m app.run
 Restart=always
 RestartSec=5
+TimeoutStopSec=20
 # secrets come from __DIR__/.env (read by the app itself)
 
 [Install]

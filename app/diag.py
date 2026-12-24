@@ -88,6 +88,13 @@ def _telegram() -> dict:
     return {"name": "Telegram", "ok": ok or None, "detail": "configurat" if ok else "nu e configurat (opțional)"}
 
 
+def _printer() -> dict:
+    from app.modules import printer
+    s = printer.status()
+    return {"name": "Imprimanta 3D", "ok": s["online"] if s["configured"] else None,
+            "detail": s["line"] if s["configured"] else "nu e legată (Setări, Imprimantă)"}
+
+
 async def run(ask_brain: bool = False) -> list[dict]:
     rows: list[dict] = []
     rows += await _wled()
@@ -95,6 +102,9 @@ async def run(ask_brain: bool = False) -> list[dict]:
     rows.append(await _gemini())
     rows.append(await _claude(ask_brain))
     rows.append(_telegram())
+    rows.append(_printer())
+    from app.modules import agenda
+    rows += [{"name": f"Calendar {c['name']}", "ok": c["ok"], "detail": c.get("why") or "îl citesc"} for c in agenda.status()]
     return rows
 
 

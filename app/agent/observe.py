@@ -9,6 +9,7 @@ import asyncio
 import logging
 import re
 
+from app.core.tasks import spawn
 from app.core.tools import ToolContext, ToolError
 
 log = logging.getLogger("kairo.observe")
@@ -23,6 +24,11 @@ DID = re.compile(r"^(?:(?:azi|ieri|aseară|aseara|dimineață|dimineata)\s*,?\s*
 
 
 AT = re.compile(r"\s+(?:la|pe la)\s+(?:ora\s+)?(\d{1,2}(?::\d{2})?)\b", re.I)
+
+
+# things that happen by themselves or are not up to him
+NOT_MINE = re.compile(r"^(?:nu\b|plou|ning|bat[ăa]? v[âa]nt|fie\b|fiu\b|vin[ăa]\b|par[ăa]\b)", re.I)
+NEGATED = re.compile(r"\b(?:nu|n-o|n-am)\s+(?:mai\s+)?(?:vreau|trebuie|o)\s+s[ăa]\b|\bn-o s[ăa]\b|\?\s*$", re.I)
 
 
 def _clean(s: str) -> str:
@@ -44,20 +50,22 @@ def read(text: str) -> list[tuple[str, dict]]:
     """→ [(tool_name, args)] from plain sentences. Conservative: a miss costs less than a wrong plan."""
     out: list[tuple[str, dict]] = []
     for sent in re.split(r"(?<=[.!?\n])\s+|\n", text or ""):
-        s = sent.strip().rstrip(".!?;")
-        if len(s) < 6:
+        s = sent.strip().rstrip(".!;")
+        if len(s) < 6 or NEGATED.search(s):
             continue
         m = PROMISE.search(s)
         if m:
             day, part, what = m.group(1), m.group(2), _clean(m.group(3))
             what, hour = _hour(what)
-            if what:
+            if what and not NOT_MINE.match(what):
                 when = day + (f" {hour}" if hour else f" {part}" if part else "")
                 out.append(("plans_add", {"title": what[:1].upper() + what[1:], "when": when}))
             continue
         m = PROMISE_2.search(s)
         if m:
             what, day, hour, part = _clean(m.group(1)), m.group(2), m.group(3), m.group(4)
+            if not what or NOT_MINE.match(what):
+                continue
             when = day + (f" {hour}" if hour else f" {part}" if part else "")
             out.append(("plans_add", {"title": what[:1].upper() + what[1:], "when": when}))
             continue
@@ -111,7 +119,7 @@ def _today() -> str:
 def schedule(text: str, day: str) -> None:
     """Fire and forget from a sync tool handler."""
     try:
-        loop = asyncio.get_running_loop()
+        asyncio.get_running_loop()
     except RuntimeError:
         return
 
@@ -120,4 +128,4 @@ def schedule(text: str, day: str) -> None:
             await journal_entry(text, day)
         except Exception:  # noqa: BLE001
             log.exception("observe failed")
-    loop.create_task(run())
+    spawn(run())

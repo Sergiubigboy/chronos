@@ -1,71 +1,80 @@
 import { useEffect, useState } from "react";
-import { api } from "../lib/api";
+import { act } from "../lib/api";
 import { useData } from "../lib/live";
-import { toast } from "../lib/toast";
+import { cap } from "../lib/fmt";
 import { go } from "../lib/nav";
 import { Icon } from "../components/Icon";
-import { Label, Toggle } from "../components/ui";
+import { openTalk } from "../lib/talk";
+import { PageHead, Section, Seg, Sheet, Toggle, Waiting } from "../components/ui";
 
-type S = { lights: { on: boolean; bri: number; rgb: number[] }; music: { state: string; title?: string; volume?: number };
-  ac: { state: string; target?: number; current?: number }; presence: boolean | null;
-  weather: { temp: number; desc: string; max: number; min: number; sunrise: string; sunset: string; simulated: boolean };
-  scenes: string[]; simulated: { wled: boolean; ha: boolean } };
+type S = { lights: { on: boolean; bri: number; rgb: number[] }; music: { state: string | null; title?: string | null; volume?: number | null };
+  ac: { state: string | null; target?: number | null; current?: number | null }; presence: boolean | null;
+  weather: { temp: number | null; desc: string | null; max: number | null; min: number | null; rain_pct: number | null; sunrise: string | null; sunset: string | null };
+  rules: { id: number; title: string; when: string; does: string; active: boolean }[]; scenes: string[]; simulated: { wled: boolean; ha: boolean } };
 const SWATCH: [string, string][] = [["cald", "#ffaa5a"], ["alb", "#fff6ea"], ["roșu", "#ff3b1f"], ["portocaliu", "#ff7a1a"], ["verde", "#3bd47a"], ["albastru", "#2f6bff"], ["mov", "#9a4dff"]];
+type AcMode = "off" | "heat" | "cool" | "auto";
 
 export function House() {
-  const { data, reload } = useData<S>("/api/home", ["tool", "plan"]);
+  const { data, error, reload } = useData<S>("/api/home", ["tool", "plan", "presence"]);
   const [bri, setBri] = useState(50);
   const [query, setQuery] = useState("");
-  useEffect(() => { if (data) setBri(Math.round(data.lights.bri / 2.55)); }, [data?.lights.bri]);
-  const t = async (name: string, args: Record<string, unknown>) => { const r = await api.tool(name, args); toast(r.message); reload(); };
-  if (!data) return null;
+  const [rule, setRule] = useState<number | null>(null);
+  const [sure, setSure] = useState(false);
+  useEffect(() => { if (data) setBri(Math.max(1, Math.round(data.lights.bri / 2.55))); }, [data?.lights.bri]); // eslint-disable-line react-hooks/exhaustive-deps
+  const run = async (name: string, args: Record<string, unknown>) => { await act(name, args); reload(); };
+  const back = { label: "Tu", go: () => go("tu") };
+  if (!data) return <><PageHead title="Casă" back={back} /><Waiting error={error} retry={reload} /></>;
+  const w = data.weather, ac = data.ac, sim = data.simulated;
+  const glow = data.lights.on ? `rgb(${data.lights.rgb.join(" ")})` : undefined;
+  const target = ac.target || 22;
+  const picked = data.rules.find((r) => r.id === rule);
   return (
     <>
-      <div className="topbar"><button className="btn ghost small" onClick={() => go("tu")}><Icon name="back" size={18} />Tu</button><h1>Casă</h1>{(data.simulated.wled || data.simulated.ha) && <span className="pill">simulator</span>}</div>
+      <PageHead title="Casă" back={back} sub={w.temp === null ? "Nu știu vremea acum." : `Afară ${w.temp}°, ${w.desc}. Azi între ${w.min}° și ${w.max}°${w.rain_pct && w.rain_pct >= 30 ? `, ${w.rain_pct}% ploaie` : ""}.`} />
+      {(sim.wled || sim.ha) && <p className="note">{sim.wled && sim.ha ? "Luminile, muzica și aerul nu sunt conectate încă, aici doar se simulează." : sim.wled ? "Luminile nu sunt conectate încă, aici doar se simulează." : "Muzica și aerul nu sunt conectate încă, aici doar se simulează."}</p>}
 
-      <section className="section">
-        <div className="between">
-          <div><div className="hero-num">{data.weather.temp}°</div><div className="muted">{data.weather.desc}, {data.weather.max}° / {data.weather.min}°</div></div>
-          <div className="mono faint" style={{ fontSize: 12, textAlign: "right" }}>răsărit {data.weather.sunrise}<br />apus {data.weather.sunset}</div>
-        </div>
-      </section>
+      <Section title="Lumină" right={<Toggle label="Lumina" on={!!data.lights.on} onChange={(v) => run("home_lights", { on: v })} />}>
+        <label className="slider" style={{ ["--glow" as string]: glow, ["--at" as string]: `${bri}%` }}>
+          <input type="range" min={1} max={100} value={bri} aria-label="Luminozitate" onChange={(e) => setBri(+e.target.value)}
+            onPointerUp={() => run("home_lights", { brightness: bri })} onKeyUp={() => run("home_lights", { brightness: bri })} /><output>{bri}%</output></label>
+        <div className="swatches">{SWATCH.map(([n, c]) => <button key={n} aria-label={cap(n)} title={cap(n)} style={{ background: c }} onClick={() => run("home_lights", { color: n })} />)}</div>
+        <div className="chips">{data.scenes.map((s) => <button key={s} className="chip" onClick={() => run("home_scene", { name: s })}>{cap(s)}</button>)}</div>
+      </Section>
 
-      <section className="section">
-        <Label idx="01" right={<Toggle label="Lumina" on={!!data.lights.on} onChange={(v) => t("home_lights", { on: v })} />}>Lumină</Label>
-        <input type="range" min={1} max={100} value={bri} aria-label="Luminozitate"
-          onChange={(e) => setBri(+e.target.value)} onPointerUp={() => t("home_lights", { brightness: bri })} onKeyUp={() => t("home_lights", { brightness: bri })}
-          style={{ width: "100%", accentColor: "var(--signal)" }} />
-        <div className="between faint mono" style={{ fontSize: 11 }}><span>1%</span><span>{bri}%</span><span>100%</span></div>
-        <div className="chips mt">{SWATCH.map(([n, c]) => (
-          <button key={n} className="chip" onClick={() => t("home_lights", { color: n })} aria-label={n} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <i style={{ width: 12, height: 12, borderRadius: 12, background: c, display: "inline-block" }} />{n}</button>
-        ))}</div>
-        <div className="chips mt">{data.scenes.map((s) => <button key={s} className="chip" onClick={() => t("home_scene", { name: s })}>{s}</button>)}</div>
-      </section>
-
-      <section className="section">
-        <Label idx="02">Muzică</Label>
-        <div className="row"><Icon name="music" /><div className="grow"><div className="t">{data.music.title || "—"}</div><div className="sub">{data.music.state}</div></div>
-          <div className="row-actions">
-            <button className="btn small" onClick={() => t("home_music", { action: data.music.state === "playing" ? "pause" : "resume" })}>{data.music.state === "playing" ? "Pauză" : "Play"}</button>
-            <button className="btn small" onClick={() => t("home_music", { action: "next" })}>›</button>
-          </div></div>
-        <form className="between mt" onSubmit={(e) => { e.preventDefault(); if (query) { t("home_music_play", { query }); setQuery(""); } }}>
-          <input className="input" placeholder="Playlist, artist, piesă" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <button className="btn">Pune</button>
+      <Section title="Muzică">
+        <div className="line"><span className="grow"><span className="t">{data.music.title || "Nimic acum"}</span></span>
+          {data.music.state !== null && <><button className="btn small" onClick={() => run("home_music", { action: data.music.state === "playing" ? "pause" : "resume" })}>{data.music.state === "playing" ? "Pauză" : "Pornește"}</button>
+            <button className="icon-btn" aria-label="Următoarea" onClick={() => run("home_music", { action: "next" })}><Icon name="chevron" size={18} /></button></>}</div>
+        <form className="pick" onSubmit={(e) => { e.preventDefault(); if (query.trim()) { run("home_music_play", { query: query.trim() }); setQuery(""); } }}>
+          <input className="input" placeholder="playlist, artist sau piesă" aria-label="Ce să pună" value={query} onChange={(e) => setQuery(e.target.value)} /><button className="btn" disabled={!query.trim()}>Pune</button>
         </form>
-      </section>
+      </Section>
 
-      <section className="section">
-        <Label idx="03" right={data.ac.current ? `${data.ac.current}° în cameră` : undefined}>Aer condiționat</Label>
-        <div className="seg">{[["off", "Oprit"], ["heat", "Cald"], ["cool", "Rece"], ["auto", "Auto"]].map(([m, l]) =>
-          <button key={m} aria-pressed={data.ac.state === m} onClick={() => t("home_ac", { mode: m, temperature: m === "off" ? undefined : data.ac.target || 22 })}>{l}</button>)}</div>
-      </section>
+      <Section title="Aer condiționat" right={ac.current ? `${ac.current}° în cameră` : undefined}>
+        <Seg<AcMode> label="Aer condiționat" value={(ac.state || "off") as AcMode} options={[["off", "Oprit"], ["heat", "Cald"], ["cool", "Rece"], ["auto", "Auto"]]}
+          onChange={(m) => run("home_ac", { mode: m, temperature: m === "off" ? undefined : target })} />
+        {ac.state && ac.state !== "off" && <div className="line"><span className="grow">Temperatura</span>
+          <button className="icon-btn" aria-label="Mai rece" onClick={() => run("home_ac", { mode: ac.state, temperature: target - 1 })}>−</button><b className="v">{target}°</b>
+          <button className="icon-btn" aria-label="Mai cald" onClick={() => run("home_ac", { mode: ac.state, temperature: target + 1 })}>+</button></div>}
+      </Section>
 
-      <section className="section">
-        <Label idx="04">Birou</Label>
-        <div className="row"><div className="grow">Prezență (radar)</div><span className={`state ${data.presence ? "active" : ""}`}>{data.presence === null ? "—" : data.presence ? "ești aici" : "plecat"}</span></div>
-      </section>
+      <Section title="Reguli">
+        {!data.rules.length && <p className="empty">Spune „când ajung la birou după 18, pune lumina caldă” și casa face singură de atunci.</p>}
+        <ul className="lines">{data.rules.map((r) => (
+          <li className="line" key={r.id}><button className="grow" onClick={() => { setSure(false); setRule(r.id); }}><span className={`t ${r.active ? "" : "muted"}`}>{r.title}</span><span className="sub">{cap(r.when)}: {r.does}</span></button>
+            <Toggle label={r.title} on={r.active} onChange={(v) => run("rules_update", { id: r.id, active: v })} /></li>
+        ))}</ul>
+        {data.rules.length > 0 && <div className="chips"><button className="chip" onClick={() => openTalk("text")}>+ altă regulă</button></div>}
+      </Section>
+      {picked && (
+        <Sheet open onClose={() => setRule(null)} title={picked.title}>
+          <p className="sheet-sub">{cap(picked.when)}: {picked.does}.</p>
+          <button className="btn wide" onClick={() => run("rules_run", { id: picked.id })}>Încearc-o acum</button>
+          <button className="btn quiet wide danger-text" onClick={() => { if (!sure) return setSure(true); setRule(null); run("rules_update", { id: picked.id, delete: true }); }}>{sure ? "Sigur?" : "Șterge regula"}</button>
+        </Sheet>
+      )}
+
+      {data.presence !== null && <p className="note">{data.presence ? "Ești la birou." : "Nu e nimeni la birou."}</p>}
     </>
   );
 }

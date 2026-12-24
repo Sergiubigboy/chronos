@@ -1,0 +1,16 @@
+[Unit]
+Description=Kairo birou (puntea USB spre panoul ESP32)
+After=kairo-core.service
+Requires=kairo-core.service
+
+[Service]
+User=__USER__
+SupplementaryGroups=dialout audio
+WorkingDirectory=__DIR__
+Environment=XDG_RUNTIME_DIR=/run/user/__UID__
+ExecStart=__DIR__/.venv/bin/python -m app.desk
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

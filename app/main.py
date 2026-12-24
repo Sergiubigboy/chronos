@@ -2,29 +2,35 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 import mimetypes
+import secrets
+import time
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from app.core import clock, prefs
 from app.core import tools as toolreg
-from app.core.config import ROOT, get_settings
+from app.core.tools import ToolError
+from app.core.config import ROOT, VERSION, get_settings
 from app.core.db import get_db
 from app.core.events import bus
+from app.core.tasks import spawn
 
 log = logging.getLogger("kairo")
 WEB_DIST = ROOT / "web" / "dist"
 SESSION_DAYS = 90
 JOURNAL_MIN = 15
+SAY_WAIT_S = 40   # a phone shortcut gives up after a minute; a longer answer comes as a message
 JOURNAL_TOOLS = {"journal_add", "journal_edit", "journal_delete", "journal_day", "journal_days", "journal_search",
                  "journal_on_this_day", "journal_week_material", "journal_save_summary"}
-PUBLIC = ("/api/health", "/api/auth/", "/confirm/", "/manifest", "/assets/", "/icons/", "/sw.js", "/favicon")
+PUBLIC = ("/api/health", "/api/auth/", "/api/say", "/confirm/", "/manifest", "/assets/", "/icons/", "/sw.js", "/favicon")
 
 
 def signer() -> URLSafeTimedSerializer:
@@ -69,10 +75,14 @@ async def lifespan(app: FastAPI):
     if not getattr(app.state, "no_scheduler", False):
         sched.start()
     app.state.scheduler = sched
-    from app.modules import dev
-    after = asyncio.create_task(dev.after_start())
+    from app.modules import desk, dev, printer
+    desk.resume_timer()
+    if not getattr(app.state, "no_scheduler", False):
+        await printer.start()
+    after = spawn(dev.after_start())
     yield
     after.cancel()
+    await printer.stop()
     await sched.stop()
     from app.agent.brain import brain
     await brain.close()
@@ -91,11 +101,28 @@ async def guard(request: Request, call_next):
 
 # ── auth ─────────────────────────────────────────────────────────────
 
+PIN_TRIES, PIN_LOCK_S = 8, 300
+_wrong_pins: dict[str, list[float]] = {}
+
+
+async def check_pin(kind: str, given: object, right: str) -> None:
+    """Wrong PINs wait a little; after PIN_TRIES in five minutes that lock closes for everyone, right PIN included."""
+    now = time.monotonic()
+    recent = [t for t in _wrong_pins.get(kind, []) if now - t < PIN_LOCK_S]
+    if len(recent) >= PIN_TRIES:
+        wait = int((PIN_LOCK_S - (now - recent[0])) // 60) + 1
+        raise HTTPException(429, f"Prea multe încercări. Mai încearcă peste {wait} {'minut' if wait == 1 else 'minute'}.")
+    if hmac.compare_digest(str(given or "").encode(), str(right).encode()):
+        _wrong_pins.pop(kind, None)
+        return
+    _wrong_pins[kind] = [*recent, now]
+    await asyncio.sleep(0.8)
+    raise HTTPException(401, "Cheia scurtăturii nu mai e bună." if kind == "say" else "PIN greșit.")
+
+
 @app.post("/api/auth/login")
 async def login(body: dict):
-    if str(body.get("pin", "")) != get_settings().web_pin:
-        await asyncio.sleep(0.8)
-        raise HTTPException(401, "PIN greșit.")
+    await check_pin("web", body.get("pin"), get_settings().web_pin)
     r = JSONResponse({"ok": True, "name": prefs.get("assistant_name")})
     r.set_cookie("kairo_session", signer().dumps("ok"), max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax")
     return r
@@ -103,7 +130,9 @@ async def login(body: dict):
 
 @app.get("/api/auth/status")
 async def auth_status(request: Request):
-    return {"authed": authed(request), "journal": journal_unlocked(request), "name": prefs.get("assistant_name")}
+    s = get_settings()
+    return {"authed": authed(request), "journal": journal_unlocked(request), "name": prefs.get("assistant_name"),
+            "pin_len": len(s.web_pin), "journal_pin_len": len(s.journal_pin)}
 
 
 @app.post("/api/auth/logout")
@@ -116,9 +145,7 @@ async def logout():
 
 @app.post("/api/journal/unlock")
 async def journal_unlock(body: dict):
-    if str(body.get("pin", "")) != get_settings().journal_pin:
-        await asyncio.sleep(0.8)
-        raise HTTPException(401, "PIN greșit.")
+    await check_pin("journal", body.get("pin"), get_settings().journal_pin)
     r = JSONResponse({"ok": True})
     r.set_cookie("kairo_journal", signer().dumps("j"), max_age=JOURNAL_MIN * 60, httponly=True, samesite="lax")
     return r
@@ -134,7 +161,13 @@ async def journal_lock():
 @app.get("/api/health")
 async def health():
     get_db().scalar("SELECT 1")
-    return {"ok": True, "name": prefs.get("assistant_name"), "time": clock.iso(clock.now())}
+    return {"ok": True, "name": prefs.get("assistant_name"), "time": clock.iso(clock.now()), "version": VERSION}
+
+
+@app.exception_handler(ToolError)
+async def tool_error(_: Request, e: ToolError):
+    """What a tool refuses is something to tell him, not a crash."""
+    return JSONResponse({"detail": str(e)}, 400)
 
 
 # ── tools (every UI action goes through here) ───────────────────────
@@ -160,7 +193,7 @@ async def tool_call(name: str, request: Request):
 async def today():
     """The Today screen: the day as one list (your plans + what Kairo does), what you did, tomorrow, money, bus."""
     from app.core.notify import recent
-    from app.modules import finance, meals
+    from app.modules import finance, lists, meals, noticed, printer, work
     from app.modules import plans as pl
     db = get_db()
     now = clock.now()
@@ -187,10 +220,12 @@ async def today():
     return {
         "now": clock.iso(now), "name": prefs.get("assistant_name"),
         "next": nxt, "day": day, "tomorrow": [p for p in tomorrow["items"] if p["mine"] or p["actions"]],
-        "tokens_left": pl.tokens_left(), "tone": pl.tone(), "learned": learned,
+        "tokens_left": pl.tokens_left(), "emergency_left": pl.emergency_left(), "tone": pl.tone(), "learned": learned,
         "money": {"today_out": s_today["out_minor"], "today_in": s_today["in_minor"], "month_out": s_month["out_minor"],
                   "month_in": s_month["in_minor"], "total": s_month["total_minor"], "goal": s_month["goal"]},
-        "food": meals.today_kcal(), "bus": bus_info, "away": pl.is_away(now.date()), "recent": recent(3),
+        "food": meals.today_kcal() if prefs.get("food_tracking") else None, "bus": bus_info,
+        "printer": printer.glance(), "noticed": noticed.cards(noticed.SHOW),
+        "lists": [{"name": x["name"], "left": x["left"]} for x in lists.overview() if x["left"]], "work": work.current(), "away": pl.is_away(now.date()), "recent": recent(3),
     }
 
 
@@ -203,18 +238,21 @@ async def plans_view(scope: str = "today"):
 
 @app.get("/api/finance/overview")
 async def finance_overview(period: str = "month"):
-    from app.modules import finance
+    from app.modules import bills, finance
     s = finance.summary(period)
-    return {**s, "projects": finance.projects_overview(), "debts": finance.debts(), "series": finance.daily_series(90),
+    return {**s, "bills": bills.active(), "forecast": bills.forecast(), "projects": finance.projects_overview(), "debts": finance.debts(), "series": finance.daily_series(90),
             "categories": finance.categories(), "transactions": finance.list_transactions(limit=30)["transactions"]}
 
 
 @app.get("/api/finance/project/{slug}")
 async def finance_project(slug: str):
-    from app.core.tools import ToolError
     from app.modules import finance
+    from app.modules import studio, work
     try:
-        return finance.project_detail(slug)
+        d = finance.project_detail(slug)
+        slug = d["project"]["slug"]
+        month = work.by_project(clock.today().replace(day=1).isoformat(), clock.today().isoformat())
+        return {**d, **studio.overview(slug), "work": next((w for w in month if w["slug"] == slug), None)}
     except ToolError as e:
         raise HTTPException(404, str(e)) from e
 
@@ -235,7 +273,7 @@ def _require_journal(request: Request):
 async def journal_days(request: Request, before: str | None = None):
     _require_journal(request)
     from app.modules import journal
-    return {**journal.list_days(40, before), "stats": journal.stats(), "on_this_day": journal.on_this_day()}
+    return {**journal.list_days(40, before), "today": clock.logical_day().isoformat(), "stats": journal.stats(), "on_this_day": journal.on_this_day()}
 
 
 @app.get("/api/journal/day/{day}")
@@ -275,7 +313,7 @@ async def photo(kind: str, name: str, request: Request):
 @app.get("/api/you")
 async def you():
     """What Kairo learned about you: habits, body, the month in numbers, what it remembers."""
-    from app.modules import health, meals
+    from app.modules import dates, health, meals
     from app.modules import plans as pl
     db = get_db()
     t = clock.today()
@@ -283,7 +321,7 @@ async def you():
     month = {
         "done": db.scalar("SELECT COUNT(*) FROM plans WHERE state = 'done' AND mine = 1 AND day >= ?", (m_start,)) or 0,
         "missed": db.scalar("SELECT COUNT(*) FROM plans WHERE state = 'missed' AND day >= ?", (m_start,)) or 0,
-        "gym": db.scalar("SELECT COUNT(*) FROM gym_sessions WHERE date >= ?", (m_start,)) or 0,
+        "gym": len(health.gym_days(m_start)),
         "journal_days": db.scalar("SELECT COUNT(DISTINCT day) FROM journal_entries WHERE day >= ? AND kind='entry'", (m_start,)) or 0,
         "moments": db.scalar("SELECT COUNT(*) FROM moments WHERE day >= ?", (m_start,)) or 0,
     }
@@ -297,15 +335,22 @@ async def you():
                       "missed": db.scalar("SELECT COUNT(*) FROM plans WHERE state='missed' AND day BETWEEN ? AND ?",
                                           (a.isoformat(), b.isoformat())) or 0})
     facts = db.all("SELECT id, topic, text FROM facts ORDER BY id DESC LIMIT 12")
-    return {"habits": pl.habits_list()["habits"], "stats": pl.stats(7), "patterns": pl.patterns(), "tone": pl.tone(),
-            "month": month, "weeks": weeks, "body": {**health.overview(), "food": meals.today()}, "facts": facts,
+    habits = [{**h, "days": pl.habit_days(h)} for h in pl.habits_list()["habits"]]
+    return {"habits": habits, "stats": pl.stats(7), "patterns": pl.patterns(), "tone": pl.tone(),
+            "month": month, "weeks": weeks, "body": {**health.overview(), "food": meals.today() if prefs.get("food_tracking") else None}, "facts": facts, "dates": dates.upcoming()[:8],
             "away": pl.is_away(t), "tokens_left": pl.tokens_left(), "emergency_left": pl.emergency_left()}
+
+
+@app.get("/api/weather")
+async def weather_now():
+    from app.integrations import weather
+    return await weather.current()
 
 
 @app.get("/api/home")
 async def home_status():
-    from app.modules import home
-    return await home.status()
+    from app.modules import home, rules
+    return {**await home.status(), "rules": rules.all_()}
 
 
 # ── chat ─────────────────────────────────────────────────────────────
@@ -351,6 +396,9 @@ async def chat_button(body: dict):
 async def settings_get():
     from app.integrations.home_assistant import get_ha
     from app.integrations.wled import get_wled
+    from app.core import backup
+    from app.scheduler.rituals import ritual_times
+    from app.modules import agenda, printer
     from app.modules.system import usage
     s = get_settings()
     return {
@@ -361,11 +409,12 @@ async def settings_get():
             {"name": "Telegram", "ok": bool(s.telegram_bot_token and s.telegram_owner_id), "hint": "TELEGRAM_BOT_TOKEN"},
             {"name": "LED-uri (WLED)", "ok": not getattr(get_wled(), "simulated", False), "hint": "WLED_URL"},
             {"name": "Home Assistant", "ok": not getattr(get_ha(), "simulated", False), "hint": "HA_URL + HA_TOKEN"},
+            {"name": "Imprimanta 3D", "ok": printer.config() is not None, "hint": "legătura: Setări, Imprimantă"},
             {"name": "Voce", "ok": s.voice_enabled, "hint": "VOICE_ENABLED"},
-            {"name": "Modul dev", "ok": s.dev_mode_enabled, "hint": "DEV_MODE_ENABLED"},
+            {"name": "Modul dev", "ok": bool(prefs.get("dev_enabled")), "hint": "Setări, Schimbări în cod"},
         ],
-        "rituals": __import__("app.scheduler.rituals", fromlist=["ritual_times"]).ritual_times(),
-        "backups": sorted(p.name for p in (s.data_dir / "backups").glob("kairo-*.db"))[-5:] if (s.data_dir / "backups").exists() else [],
+        "rituals": ritual_times(), "calendars": agenda.status(),
+        "backups": [p.name for p in backup.existing()[-5:]],
     }
 
 
@@ -373,6 +422,98 @@ async def settings_get():
 async def settings_set(body: dict):
     r = await toolreg.call("system_set_pref", {"key": body.get("key"), "value": str(body.get("value"))})
     return r
+
+
+@app.post("/api/calendar")
+async def calendar_connect(body: dict):
+    from app.modules import agenda
+    return await agenda.connect(str(body.get("name") or ""), str(body.get("url") or ""))
+
+
+@app.post("/api/calendar/forget")
+async def calendar_forget(body: dict):
+    from app.modules import agenda
+    return agenda.disconnect(str(body.get("name") or ""))
+
+
+@app.get("/api/lists")
+async def lists_view():
+    from app.modules import lists
+    return {"lists": lists.overview()}
+
+
+@app.get("/api/search")
+async def search_view(q: str, request: Request):
+    from app.modules import recall
+    return {"groups": recall.find(q, journal=journal_unlocked(request))}
+
+
+@app.get("/api/recap")
+async def recap_view(period: str | None = None):
+    from app.modules import recall
+    return recall.recap(period)
+
+
+# ── iPhone shortcut: "Hey Siri, Kairo" ───────────────────────────────
+
+@app.get("/api/shortcut")
+async def shortcut_get():
+    return {"key": get_db().kv_get("say.key")}
+
+
+@app.post("/api/shortcut")
+async def shortcut_new(body: dict):
+    """A key that can only talk to Kairo. A new one replaces the old one; off removes it."""
+    key = None if body.get("off") else secrets.token_urlsafe(18)
+    get_db().kv_set("say.key", key)
+    return {"key": key}
+
+
+@app.post("/api/say")
+async def say(body: dict, request: Request):
+    """One sentence in, the answer as plain text out, so a phone shortcut can read it aloud."""
+    from app.agent.brain import brain
+    from app.core.notify import send
+    from app.core.tasks import spawn
+    key = get_db().kv_get("say.key")
+    given = request.headers.get("x-kairo-key") or ""
+    if not key:
+        raise HTTPException(403, "Scurtătura nu e pornită.")
+    await check_pin("say", given, key)
+    text = str(body.get("text") or "").strip()[:2000]
+    if not text:
+        raise HTTPException(400, "N-am auzit nimic.")
+    task = spawn(brain.handle(text, channel="siri"))
+    done, _ = await asyncio.wait({task}, timeout=SAY_WAIT_S)
+    if done:
+        return PlainTextResponse(task.result().text)
+    task.add_done_callback(lambda t: t.cancelled() or t.exception() or send(t.result().text))
+    return PlainTextResponse("Mai am puțin de lucru la asta. Îți scriu când e gata.")
+
+
+@app.get("/api/printer")
+async def printer_get():
+    from app.modules import printer
+    cfg = printer.config() or {}
+    return {**printer.status(), "name": cfg.get("name"), "host": cfg.get("host"), "serial": cfg.get("serial")}
+
+
+@app.post("/api/printer/find")
+async def printer_find():
+    from app.integrations import bambu
+    return {"found": await bambu.discover()}
+
+
+@app.post("/api/printer")
+async def printer_connect(body: dict):
+    from app.modules import printer
+    return await printer.connect(*(str(body.get(k) or "") for k in ("host", "serial", "code", "name")))
+
+
+@app.post("/api/printer/forget")
+async def printer_forget():
+    from app.modules import printer
+    return await printer.forget()
 
 
 @app.post("/api/backup")
@@ -386,7 +527,6 @@ async def backup_now():
 @app.api_route("/confirm/{token}", methods=["GET", "POST"])
 async def confirm(token: str):
     from app.core.notify import send
-    from app.core.tools import ToolError
     from app.modules.plans import confirm_token
     try:
         r = confirm_token(token)
@@ -404,15 +544,33 @@ async def ws(socket: WebSocket):
         await socket.close(code=4401)
         return
     await socket.accept()
+    from app.core.notify import acknowledge, missed_notifications
+    client = socket.query_params.get("client", "web")
     q = bus.subscribe()
-    try:
+    bus.clients[client] += 1
+
+    async def send() -> None:
+        await socket.send_json({"type": "hello", "data": {"version": VERSION, "time": clock.iso(clock.now())}})
+        for m in missed_notifications(client):
+            await socket.send_json({"type": "notify", "data": m})
         while True:
-            evt = await q.get()
-            await socket.send_json(evt)
-    except (WebSocketDisconnect, RuntimeError):
-        pass
+            await socket.send_json(await q.get())
+
+    async def receive() -> None:  # notices a closed page or a dead client, not only when there is something to say
+        while True:
+            msg = await socket.receive_json()
+            if isinstance(msg, dict) and msg.get("ack"):
+                acknowledge(client, int(msg["ack"]))
+
+    tasks = [asyncio.create_task(send()), asyncio.create_task(receive())]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         bus.unsubscribe(q)
+        bus.clients[client] -= 1
 
 
 def _ok_cookie_ws(socket: WebSocket) -> bool:
@@ -422,6 +580,41 @@ def _ok_cookie_ws(socket: WebSocket) -> bool:
         return True
     except (BadSignature, SignatureExpired):
         return False
+
+
+# ── desk terminal (ESP32 panel via app.desk, kiosk page) ──────────────
+
+@app.post("/api/desk/input")
+async def desk_input(body: dict):
+    from app.modules import desk
+    return await desk.handle(body)
+
+
+@app.post("/api/desk/voice")
+async def desk_voice(body: dict):
+    from app.modules import desk
+    desk.voice_state(str(body.get("state", "idle")), float(body.get("level", 0) or 0))
+    return {"ok": True}
+
+
+@app.get("/api/desk/state")
+async def desk_state():
+    from app.modules import desk
+    st = desk.status()
+    desk.show()
+    return st
+
+
+@app.get("/api/auth/kiosk")
+async def kiosk_login(t: str = ""):
+    """The desk's big screen logs in once with KIOSK_TOKEN (set by deploy/kiosk.sh), then stays on /birou."""
+    s = get_settings()
+    if not s.kiosk_token or t != s.kiosk_token:
+        await asyncio.sleep(0.8)
+        raise HTTPException(401, "Token greșit.")
+    r = RedirectResponse("/birou")
+    r.set_cookie("kairo_session", signer().dumps("ok"), max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax")
+    return r
 
 
 # ── voice in the browser ─────────────────────────────────────────────
@@ -479,6 +672,8 @@ async def spa(path: str):
     if path and WEB_DIST.resolve() in f.parents and f.is_file():
         headers = {"Cache-Control": "public, max-age=31536000, immutable"} if path.startswith("assets/") else {}
         return FileResponse(f, headers=headers)
+    if path.startswith(("assets/", "icons/", "api/")):  # an old page asking for a file of an old build
+        raise HTTPException(404)
     index = WEB_DIST / "index.html"
     if index.exists():
         return FileResponse(index, headers={"Cache-Control": "no-cache"})
@@ -488,7 +683,8 @@ async def spa(path: str):
 def main() -> None:
     import uvicorn
     s = get_settings()
-    uvicorn.run("app.main:app", host=s.host, port=s.port, proxy_headers=True, log_level="info")
+    uvicorn.run("app.main:app", host=s.host, port=s.port, proxy_headers=True, log_level="info",
+                timeout_graceful_shutdown=5)   # open pages keep a websocket; without a limit a stop waits for them
 
 
 if __name__ == "__main__":

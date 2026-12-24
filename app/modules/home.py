@@ -1,6 +1,8 @@
 """Home: WLED lights, music on the Google speaker, AC, weather, presence (via Home Assistant)."""
 from __future__ import annotations
 
+import time
+
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.tools import ToolError, tool
@@ -211,9 +213,22 @@ async def weather_now() -> dict:
     return {"weather": w, "message": weather.text(w)}
 
 
+_no_sensor_until = 0.0
+
+
 async def presence() -> bool | None:
+    from app.modules import desk
+    p = desk.present()   # the desk's own sensor, when it reported recently
+    if p is not None:
+        return p
+    global _no_sensor_until
+    if time.monotonic() < _no_sensor_until:
+        return None
     st = await get_ha().state(get_settings().ha_presence_entity)
-    return None if not st else st.get("state") == "on"
+    if not st:                  # Home Assistant has no such sensor: don't ask again every 20 seconds
+        _no_sensor_until = time.monotonic() + 3600
+        return None
+    return st.get("state") == "on"
 
 
 @tool("home_status", "Starea casei: lumini, muzică, aer, prezență la birou, vreme.", fast=True)

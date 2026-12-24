@@ -53,10 +53,13 @@ Ai nevoie de un Pi 4 sau 5 cu Raspberry Pi OS Bookworm 64-bit, legat la rețea.
    - Pornești botul: `sudo systemctl enable --now kairo-telegram`, apoi îi scrii `/start`.
    - Poți lipi `.env`-ul vechi direct: Kairo înțelege și `TELEGRAM_CHAT_ID`, `WLED_IP_MAIN`/`WLED_IP_FLOOR` și URL-ul lung de la Home Assistant.
 5. **Mută datele vechi.** Formatul a fost verificat pe mostra ta din 17 decembrie: conturile, tranzacțiile, stocul, vânzările, datoriile, jurnalul (105 înregistrări), greutatea, măsurătorile și configurația de autobuze trec, iar soldurile se potrivesc. Profilul, obiectivele, reminderele, mentenanța și proiectele de electronică intră în memoria lui Kairo. Automatizările vechi apar în raport, ca să le refaci vorbind. Copiezi `chronos_data.zip` pe Pi (de exemplu cu `scp`), **în afara repo-ului**:
+   Oprește întâi `kairo-core` (la prima pornire își creează baza de date și migrarea s-ar ciocni cu el):
    ```bash
+   sudo systemctl stop kairo-core
    .venv/bin/python -m migrations.chronos_data ~/chronos_data.zip
    # sau direct pe folderul vechi, fără zip (îl citește, nu-l modifică):
    .venv/bin/python -m migrations.chronos_data ~/paznic_project/chronos_data
+   sudo systemctl start kairo-core
    ```
    Migrarea face întâi backup, nu modifică niciodată zip-ul și poate fi rulată de mai multe ori fără dubluri. La final scrie raportul în `data/migration_report.md`, cu totalurile pe fiecare cont înainte și după. **Compară totalurile cu aplicația veche.** Config-ul de autobuze (`transport/bus_config.json`) e copiat în `data/config/`.
 6. **Site pe telefon de oriunde.** Instalează [Tailscale](https://tailscale.com) pe Pi și pe telefon. Deschizi `http://<nume-pi>:8420`, intri cu PIN-ul, apoi „Add to Home Screen”. Nu deschide portul 8420 în router.
@@ -71,7 +74,7 @@ Ai nevoie de un Pi 4 sau 5 cu Raspberry Pi OS Bookworm 64-bit, legat la rețea.
    - Pentru TTS-ul de rezervă: `TTS_PROVIDER=azure` cu `TTS_API_KEY` (Azure Speech, vocea ro-RO-EmilNeural) sau `openai`.
    - Pornești cu `sudo systemctl enable --now kairo-voice`. Până antrenezi un model „Kairo”, cuvântul de trezire e „hey jarvis”.
    - Poți testa fără microfon: `.venv/bin/python -m app.voice --sim`.
-9. **Hub de proiecte și modul dev:** după ce Claude Code e logat (pasul 3), pune `PROJECTS_ENABLED=true` și, dacă vrei, `DEV_MODE_ENABLED=true` în `.env`, apoi `sudo systemctl restart kairo-core`.
+9. **Hub de proiecte și modul dev:** după ce Claude Code e logat (pasul 3), pune `PROJECTS_ENABLED=true` în `.env` (modul dev se pornește din Setări, „Schimbări în cod”), apoi `sudo systemctl restart kairo-core`.
 10. **Actualizări:** `bash deploy/update.sh`. Trage codul, rulează testele și repornește serviciile.
 
 **Format `data/config/bus_config.json`.** E personal, deci nu intră în git:
@@ -126,3 +129,10 @@ Fără tokenul Claude, vocea răspunde singură la conversație liberă, dar nu 
 3. Când pornești modul dev, rulează-l sub un utilizator Linux separat, care nu are drept de citire pe `data/` și `.env` (`chmod 700 data`, `chmod 600 .env` sunt deja puse de instalare).
 4. Schimbă PIN-urile și păstrează `.env` doar pe Pi. Repo-ul e public: nu pune niciodată adresa sau date personale în cod.
 5. Pentru o demonstrație fără date reale: `make demo`, cu PIN 0000.
+
+## Terminalul de pe birou (Pi 5 + panou ESP32-S3)
+
+- **Ecranul mare (HDMI):** pagina `/birou`, în Chromium kiosk. `bash deploy/install_pi.sh --desk` (sau doar `bash deploy/kiosk.sh`) pune `KIOSK_TOKEN` în `.env` și pornirea automată.
+- **Panoul:** firmware în `firmware/desk/` (PlatformIO), cablarea și flashuirea în `firmware/desk/README.md`. Pe Pi, serviciul `kairo-desk` (`python -m app.desk`) îl leagă de Kairo. Fără panou: `python -m app.desk --sim`.
+- **Ce face fiecare control:** `app/modules/desk.py`. Cele 3 butoane sunt taste contextuale: etichetele lor stau jos pe ecranul de meniu și se schimbă după ecran (Acasă/Azi: Vorbește · Făcut · Amână; Lumini: Vorbește · Stinge · Aprinde; Muzică: Înapoi · Pauză · Înainte; Sistem: Vorbește · Repornește · Oprește, cu a doua apăsare în 5 s). Lung pe 1 = oprește vorbitul, lung pe 2/3 = acasă. Encoderul = meniul (lung = înapoi). Butonul metalic = somn (ecrane și LED-uri stinse, Kairo tace, doar Telegram; Pi-ul rămâne pornit). Slider-ul = volumul lui Kairo, luminozitatea pe Lumini, volumul boxei pe Muzică. Repornirea/oprirea Pi-ului cer regula din `/etc/sudoers.d/kairo` (o pune `install_pi.sh`).
+- **Prezența:** senzorul LD2410C de pe birou are prioritate față de Home Assistant cât timp raportează (5 min).

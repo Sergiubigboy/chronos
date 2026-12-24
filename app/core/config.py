@@ -12,6 +12,27 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def code_version() -> str:
+    """The git commit in the folder right now (empty outside a checkout). Read from files: no git process needed."""
+    try:
+        git = ROOT / ".git"
+        head = (git / "HEAD").read_text().strip()
+        if not head.startswith("ref: "):
+            return head[:12]
+        ref = head[5:]
+        if (git / ref).exists():
+            return (git / ref).read_text().strip()[:12]
+        for line in (git / "packed-refs").read_text().splitlines():
+            if line.endswith(" " + ref):
+                return line[:12]
+    except OSError:
+        pass
+    return ""
+
+
+VERSION = code_version()  # what this process runs, even if the folder moves on
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=os.environ.get("KAIRO_ENV_FILE", ROOT / ".env"), env_file_encoding="utf-8", extra="ignore",
                                       env_ignore_empty=True)
@@ -37,6 +58,8 @@ class Settings(BaseSettings):
     secret_key: str = "change-me"
     core_token: str = "dev-core-token"  # shared by telegram / voice processes
     core_url: str = "http://127.0.0.1:8420"
+    kiosk_token: str = ""          # the desk's HDMI screen logs in with it (deploy/kiosk.sh)
+    desk_serial: str = "auto"      # ESP32 panel port, or auto
 
     # brain
     claude_code_oauth_token: str = ""

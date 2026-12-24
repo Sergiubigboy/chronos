@@ -24,6 +24,7 @@ from app.core.config import ROOT, get_settings
 from app.core.db import get_db
 from app.core import prefs
 from app.core.notify import send
+from app.core.tasks import spawn
 from app.core.tools import ToolError, tool
 
 log = logging.getLogger("kairo.dev")
@@ -194,7 +195,7 @@ async def _run_one(job: dict) -> None:
             send(f"Modul dev: n-am schimbat nimic pentru „{job['request']}”.\n{job['summary'][-400:]}")
             return
         await sh("git", "-c", "user.name=Kairo", "-c", "user.email=kairo@localhost", "commit", "-qm",
-                 f"dev: {job['request'][:60]}", cwd=wt)
+                 f"Kairo changed itself ({job['id']})", cwd=wt)
         rc, tout = await ops.test(wt)
         if rc:
             _, head = await sh("git", "rev-parse", "HEAD", cwd=repo)
@@ -240,8 +241,8 @@ UNDO = [[{"text": "Anulează schimbarea", "data": "dev_undo:last"}]]
       required=["request"])
 async def request(request: str) -> dict:
     s = get_settings()
-    if not s.dev_mode_enabled:
-        raise ToolError("Modul dev e oprit (DEV_MODE_ENABLED=false în .env).")
+    if not prefs.get("dev_enabled"):
+        raise ToolError("Schimbările în cod sunt oprite. Se pornesc din Setări, „Kairo își poate schimba singur codul”.")
     if not shutil.which("git"):
         raise ToolError("Nu am git pe sistem.")
     if not (s.claude_code_oauth_token or s.anthropic_api_key or shutil.which("claude")):
@@ -250,7 +251,7 @@ async def request(request: str) -> dict:
     job = {"id": jid, "request": request, "branch": f"dev/{jid}", "repo": str(s.dev_repo or ROOT), "status": "queued",
            "created": clock.iso(clock.now())}
     _save_job(job)
-    asyncio.create_task(_run(job))
+    spawn(_run(job))
     return {"message": "M-am apucat. Durează câteva minute; îți spun când e gata.", "job": jid}
 
 
@@ -395,6 +396,8 @@ async def after_start() -> None:
         if j:
             j["status"] = "rolled_back"
             _save_job(j)
+        if info.get("verb") == "update" and info.get("target"):
+            get_db().kv_set("update.bad", info["target"])
         send("🛠 Schimbarea a stricat pornirea, așa că am revenit singur la versiunea de dinainte. Merge din nou.", kind="dev")
     m = _marker()
     if not m.exists():

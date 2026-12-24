@@ -2,6 +2,7 @@ import asyncio
 import base64
 import io as _io
 import json
+import time
 
 import httpx
 import pytest
@@ -47,6 +48,7 @@ async def test_speak_events_are_said(core):
     loop = VoiceLoop(io, core)
     await loop.on_event({"type": "speak", "data": {"text": "Hai la sală, e 18:00."}})
     await loop.on_event({"type": "other", "data": {}})
+    await asyncio.sleep(0.01)  # spoken in the background, so the stop button stays responsive
     assert io.said == ["Hai la sală, e 18:00."]
 
 
@@ -240,3 +242,50 @@ def test_saying_gata_hangs_up(fresh_env, monkeypatch):
         with c.websocket_connect("/api/voice/live") as b:
             seen = [b.receive_json()["type"] for _ in range(4)]
     assert seen == ["ready", "heard", "tool", "end"]
+
+
+def test_spoken_turns_join_the_conversation(fresh_env, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.voice import web_relay
+    app.state.no_scheduler = True
+    monkeypatch.setattr(get_settings(), "gemini_api_key", "k")
+    ws = FakeWS([{"setupComplete": {}},
+                 {"serverContent": {"inputTranscription": {"text": "ce am "}}},
+                 {"serverContent": {"inputTranscription": {"text": "azi?"}}},
+                 {"serverContent": {"outputTranscription": {"text": "Doar sala."}, "turnComplete": True}}])
+    monkeypatch.setattr(web_relay.websockets, "connect", lambda *a, **k: ws)
+    with TestClient(app) as c:
+        c.post("/api/auth/login", json={"pin": "0000"})
+        with c.websocket_connect("/api/voice/live") as b:
+            while b.receive_json()["type"] != "turn":
+                pass
+        said = [(m["role"], m["channel"], m["text"]) for m in c.get("/api/chat/history").json()["messages"]]
+    assert said == [("user", "voice", "ce am azi?"), ("assistant", "voice", "Doar sala.")]
+
+
+def test_hanging_up_does_not_lose_the_answer(fresh_env, monkeypatch):
+    import asyncio
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.voice import web_relay
+    app.state.no_scheduler = True
+    monkeypatch.setattr(get_settings(), "gemini_api_key", "k")
+
+    async def slow(name, args):
+        await asyncio.sleep(0.3)
+        return {"message": "Ai cheltuit 45 lei."}
+    monkeypatch.setattr(web_relay, "run_tool", slow)
+    ws = FakeWS([{"setupComplete": {}},
+                 {"toolCall": {"functionCalls": [{"id": "b1", "name": "ask_brain", "args": {"question": "cât?"}}]}}])
+    monkeypatch.setattr(web_relay.websockets, "connect", lambda *a, **k: ws)
+    with TestClient(app) as c:
+        c.post("/api/auth/login", json={"pin": "0000"})
+        with c.websocket_connect("/api/voice/live") as b:
+            while b.receive_json()["type"] != "tool":
+                pass
+        time.sleep(0.5)
+        assert [m["text"] for m in c.get("/api/chat/history").json()["messages"]] == ["Ai cheltuit 45 lei."]

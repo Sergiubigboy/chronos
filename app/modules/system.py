@@ -3,8 +3,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from app.core import clock
-from app.core.config import get_settings
+from app.core import clock, prefs
 from app.core.db import get_db
 from app.core.tools import ToolError, catalog, tool
 
@@ -15,6 +14,24 @@ EDITABLE = {"rituals.times", "finance.default_account", "meals.plan", "nfc_tags"
       {"ritual": {"type": "string", "enum": ["morning", "evening", "weekly", "money_weekly", "money_monthly"]},
        "at": {"type": "string"}}, required=["ritual", "at"])
 def set_ritual_time(ritual: str, at: str) -> dict:
+    from app.scheduler.rituals import DEFAULT_TIMES
+    if ritual not in DEFAULT_TIMES:
+        raise ToolError(f"Nu știu ritualul „{ritual}”.")
+    old = DEFAULT_TIMES[ritual].split()
+    parts = at.upper().split()
+    try:
+        hour = prefs.hhmm(parts[-1] if parts else "")
+    except ValueError as e:
+        raise ToolError(str(e)) from e
+    day = parts[0] if len(parts) == 2 else (old[0] if len(old) == 2 else None)
+    if len(old) == 2:   # weekly 'SU 19:00' or monthly '01 09:00': only the hour given keeps the day
+        weekly = not old[0].isdigit()
+        if (weekly and day not in ("MO", "TU", "WE", "TH", "FR", "SA", "SU")) or \
+                (not weekly and not (day.isdigit() and 1 <= int(day) <= 28)):
+            raise ToolError("Ziua: MO…SU pentru săptămânal, 01…28 pentru lunar.")
+        at = f"{day if weekly else day.zfill(2)} {hour}"
+    else:
+        at = hour
     db = get_db()
     t = db.kv_get("rituals.times", {}) or {}
     t[ritual] = at
@@ -22,20 +39,25 @@ def set_ritual_time(ritual: str, at: str) -> dict:
     return {"message": f"Ritualul {ritual} e acum la {at}."}
 
 
-@tool("system_usage", "Costuri și folosire azi: apeluri LLM, minute de voce, caractere TTS, limite.", fast=True)
+def _k(n: int) -> str:
+    return f"{n / 1000:.0f} mii" if n >= 10_000 else str(n)
+
+
+@tool("system_usage", "Costuri și folosire azi: ce model Claude răspunde, câți tokeni, minute de voce, caractere TTS, limite.", fast=True)
 def usage() -> dict:
     db = get_db()
-    s = get_settings()
     today = clock.today().isoformat()
     rows = {r["kind"]: r["amount"] for r in db.all("SELECT kind, amount FROM usage WHERE day = ?", (today,))}
-    from app.core import prefs
     v_lim, t_lim = float(prefs.get("voice_daily_cost_limit_usd")), float(prefs.get("tts_daily_cost_limit_usd"))
     voice_usd = rows.get("cost_usd_micro:voice", 0) / 1e6
     tts_usd = rows.get("cost_usd_micro:tts", 0) / 1e6
     return {"today": rows, "voice_usd": voice_usd, "tts_usd": tts_usd, "voice_limit_usd": v_lim,
             "tts_limit_usd": t_lim, "proactive_llm": rows.get("llm_proactive", 0),
-            "proactive_limit": s.proactive_max_per_day,
-            "message": f"Azi: {rows.get('llm_call', 0)} apeluri la Claude, voce {voice_usd:.2f}$ din {v_lim:.2f}$, "
+            "proactive_limit": prefs.get("proactive_max_per_day"),
+            "message": f"Azi: {rows.get('llm_call', 0)} răspunsuri de la Claude"
+                       + (f" ({db.kv_get('brain.model')})" if db.kv_get("brain.model") else "")
+                       + (f", {_k(rows.get('tokens_in', 0))} tokeni citiți ({_k(rows.get('tokens_cached', 0))} din memorie, aproape gratis) și "
+                          f"{_k(rows.get('tokens_out', 0))} scriși" if rows.get("tokens_out") else "") + f"; voce {voice_usd:.2f}$ din {v_lim:.2f}$, "
                        f"TTS {tts_usd:.2f}$ din {t_lim:.2f}$."}
 
 
@@ -57,7 +79,6 @@ def usage_add(kind: str, amount: int) -> dict:
 def set_limit(what: str, usd: float) -> dict:
     if usd < 0 or usd > 10:
         raise ToolError("Între 0 și 10 $.")
-    from app.core import prefs
     prefs.set_pref(f"{what}_daily_cost_limit_usd", usd)
     return {"message": f"Limita pentru {what}: {usd:.2f}$/zi."}
 
@@ -71,10 +92,13 @@ def metrics(days: int = 30) -> dict:
                                    f"rată {s['rate']}%, oprit de {s['assistant_stopped']} ori."}
 
 
-@tool("system_pause", "Oprește asistentul (fără mesaje proactive) pentru X ore. Se contorizează.",
+@tool("system_pause", "Oprește asistentul (fără mesaje proactive) pentru X ore (0 = reia acum). Se contorizează.",
       {"hours": {"type": "number"}}, required=["hours"])
 def pause(hours: float) -> dict:
     db = get_db()
+    if hours <= 0:
+        db.kv_set("paused_until", None)
+        return {"message": "Bine, reiau."}
     until = clock.now() + timedelta(hours=min(hours, 24))
     db.kv_set("paused_until", clock.iso(until))
     db.run("INSERT INTO usage(day, kind, amount) VALUES (?, 'assistant_stopped', 1) ON CONFLICT(day, kind) DO UPDATE SET amount = amount + 1",
@@ -88,16 +112,17 @@ def tools_list() -> dict:
     return {"tools": c, "message": ", ".join(t["name"] for t in c)}
 
 
-@tool("system_set_pref", "Schimbă o setare (jetoane, pașii de insistență, ton, ritualuri, mese, limite, arbitru…). "
-      "Chei: postpone_tokens_per_day, emergency_switches_per_month, escalation_minutes ('0,10,20,30,45'), ladder_voice, ladder_led, "
-      "tone (auto/gentle/normal/firm), referee_enabled, ritual_morning, ritual_evening, ritual_weekly, ritual_money, meals_enabled, "
-      "meals_importance (1-3), kcal_target, proactive_max_per_day, voice_daily_cost_limit_usd, tts_daily_cost_limit_usd, assistant_name.",
+@tool("system_set_pref", "Schimbă o setare (amânări, pașii de insistență, ton, ritualuri, mese, limite, arbitru…). "
+      "Chei: " + "; ".join(f"{k} = {v['label']}" + (f" ({'/'.join(v['choices'])})" if v["type"] == "choice" else "")
+                           for k, v in prefs.SCHEMA.items()) + ".",
       {"key": {"type": "string"}, "value": {"type": "string"}}, required=["key", "value"])
 def set_pref(key: str, value: str) -> dict:
-    from app.core import prefs
     if key not in prefs.SCHEMA:
         raise ToolError(f"Nu știu setarea „{key}”.")
-    v = prefs.set_pref(key, value)
+    try:
+        v = prefs.set_pref(key, value)
+    except ValueError as e:
+        raise ToolError(str(e)) from e
     if key == "meals_enabled" or key == "meals_importance":
         from app.modules.meals import setup_daily
         p = prefs.all_prefs()
@@ -109,12 +134,11 @@ def set_pref(key: str, value: str) -> dict:
 
 @tool("system_prefs", "Toate setările ajustabile cu valorile lor.")
 def prefs_list() -> dict:
-    from app.core import prefs
     items = prefs.schema_with_values()
     return {"prefs": items, "message": "; ".join(f"{i['label']}: {i['value']}" for i in items)}
 
 
-@tool("system_diagnose", "Verifică tot ce folosesc: LED-uri, Home Assistant, muzica, Gemini, Claude, Telegram. "
+@tool("system_diagnose", "Verifică tot ce folosesc: LED-uri, Home Assistant, muzica, Gemini, Claude, Telegram, imprimanta. "
       "Folosește-o când ceva nu merge, înainte să ghicești.", fast=True)
 async def diagnose() -> dict:
     from app import diag

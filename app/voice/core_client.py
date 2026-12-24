@@ -4,7 +4,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 import httpx
 import websockets
@@ -43,6 +45,27 @@ class Core:
             log.exception("voice context")
             return ""
 
+    async def voice_state(self, state: str, level: float = 0.0) -> None:
+        """For the desk: the round screen and the LEDs follow what the voice is doing."""
+        try:
+            await self.c.post("/api/desk/voice", json={"state": state, "level": round(level, 2)})
+        except Exception:  # noqa: BLE001 – the desk is optional
+            pass
+
+    async def focus(self) -> bool:
+        try:
+            r = await self.c.get("/api/desk/state")
+            return bool(r.json().get("focus"))
+        except Exception:  # noqa: BLE001
+            return False
+
+    async def idle_seconds(self, default: float) -> float:
+        """How long a silence ends the conversation (Settings → Voce)."""
+        try:
+            return float((await self.c.get("/api/voice/models")).json()["idle_s"])
+        except Exception:  # noqa: BLE001
+            return default
+
     async def usage(self) -> dict:
         return await self.tool("system_usage")
 
@@ -60,15 +83,28 @@ class Core:
             return 0.0
 
 
-async def listen_events(on_event: Callable[[dict], Awaitable[None]]) -> None:
-    """Follow the core's live events forever (the 'speak' ones matter here)."""
+async def listen_events(on_event: Callable[[dict], Awaitable[Any]], client: str) -> None:
+    """Follow the core's live events forever. An id returned by `on_event` is sent back as "delivered".
+
+    When the core comes back with other code (it updated itself), this process ends too and systemd starts it on
+    the new version."""
     s = get_settings()
-    url = s.core_url.replace("http", "ws", 1) + "/api/ws"
+    url = f"{s.core_url.replace('http', 'ws', 1)}/api/ws?client={client}"
+    version: str | None = None
     while True:
         try:
             async with websockets.connect(url, additional_headers={"x-core-token": s.core_token}) as ws:
                 async for raw in ws:
-                    await on_event(json.loads(raw))
+                    evt = json.loads(raw)
+                    if evt.get("type") == "hello":
+                        now = (evt.get("data") or {}).get("version")
+                        if version and now and now != version and os.environ.get("INVOCATION_ID"):
+                            log.info("core moved to %s, restarting", now)
+                            os._exit(0)
+                        version = version or now
+                    delivered = await on_event(evt)
+                    if delivered:
+                        await ws.send(json.dumps({"ack": delivered}))
         except Exception as e:
             log.warning("core events: %s, retrying", e)
             await asyncio.sleep(5)

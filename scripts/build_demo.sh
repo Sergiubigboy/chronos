@@ -16,9 +16,9 @@ python - <<'PY'
 p = "web/dist-demo/index.html"
 s = open(p, encoding="utf-8").read()
 meta = ('<meta name="claude:search" content="Demo interactiv al asistentului personal Kairo, cu date inventate. '
-        'Ecrane de telefon: ziua cu planuri, bani pe proiecte, jurnal și ce a învățat Kairo despre tine. Interfață întunecată cu accent portocaliu.">')
-fonts = ('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500'
-         '&family=IBM+Plex+Sans:wght@400;500;600&display=swap">')
+        'Ecrane de telefon: ziua cu planuri, bani pe proiecte, jurnal și ce a învățat Kairo despre tine. Ziua apare ca o curbă de lumină, cu planurile pe ea.">')
+fonts = ('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400'
+         '&family=Instrument+Sans:wght@400..700&display=swap">')
 s = s.replace("</title>", "</title>\n    " + meta + "\n    " + fonts, 1).replace("<title>Kairo</title>", "<title>Kairo – demo</title>")
 data = open("web/dist-demo/demo-data.json", encoding="utf-8").read().replace("</", "<\\/")
 s = s.replace("</head>", '<script id="demo-data" type="application/json">' + data + "</script>\n  </head>", 1)

@@ -4,6 +4,8 @@ page when Sergiu interrupts so playback stops at once. The API key never leaves 
 
 Browser → core: binary = PCM16 mono 16 kHz; text = {"type": "text", "text": ...} (typed message).
 Core → browser: binary = PCM16 mono 24 kHz; text = {"type": "ready"|"heard"|"said"|"tool"|"brain"|"interrupted"|"turn"|"end"|"error"|"cost", ...}
+Each finished turn is written into the one conversation (channel "voice"), so the page, Telegram and Claude all know
+what was said out loud. If he hangs up while Claude still works, the answer is sent as a message instead of being lost.
 "end" = Sergiu said he's done ("gata"); the page also hangs up by itself after a few quiet seconds.
 """
 from __future__ import annotations
@@ -21,6 +23,8 @@ from app.agent.brain import brain, usage_add, usage_get
 from app.core import prefs
 from app.core import tools as toolreg
 from app.core.config import get_settings
+from app.core.notify import log_message, send
+from app.core.tasks import spawn
 from app.voice import costs, realtime
 
 log = logging.getLogger("kairo.voice.web")
@@ -28,7 +32,8 @@ log = logging.getLogger("kairo.voice.web")
 
 async def run_tool(name: str, args: dict) -> dict:
     if name == "ask_brain":
-        r = await brain.handle(str(args.get("question", "")), channel="voice")
+        # what he said and what the voice answers are recorded by the turn itself; this is only the work in between
+        r = await brain.handle(str(args.get("question", "")), channel="voice", log_user=False, log_reply=False)
         if r.via == "offline":  # no Claude here (e.g. laptop without token): let the voice model answer itself
             return {"message": "Creierul principal nu e conectat acum. Răspunde tu direct, scurt, din ce știi; "
                                "nu inventa date despre banii sau programul lui Sergiu."}
@@ -38,6 +43,22 @@ async def run_tool(name: str, args: dict) -> dict:
     except Exception as e:
         return {"ok": False, "message": f"N-a mers: {e}"}
     return {"ok": r.get("ok", True), "message": r.get("message", "")}
+
+
+class Transcript:
+    """What was heard and said in the current turn, written down when the turn ends."""
+
+    def __init__(self) -> None:
+        self.parts: dict[str, str] = {"user": "", "assistant": ""}
+
+    def add(self, role: str, text: str) -> None:
+        self.parts[role] += text
+
+    def flush(self) -> None:
+        for role, text in self.parts.items():
+            if text.strip():
+                log_message(role, "voice", text.strip())
+        self.parts = {"user": "", "assistant": ""}
 
 
 def budget_left_usd() -> float:
@@ -57,6 +78,8 @@ async def relay(browser: WebSocket, model: str | None = None) -> None:
     rt = realtime.GeminiLive()
     t0 = time.monotonic()
     charged = 0
+    heard = Transcript()
+    open_ = True
     try:
         async with websockets.connect(f"{realtime.GEMINI_WS}?key={s.gemini_api_key}", max_size=None) as gem:
             await gem.send(json.dumps(realtime.setup_message(tools, model, transcripts=True, context=realtime.voice_context())))
@@ -64,10 +87,11 @@ async def relay(browser: WebSocket, model: str | None = None) -> None:
                 pass
             await browser.send_json({"type": "ready", "model": model, "tools": len(tools) + 1})
 
-            background: set[asyncio.Task] = set()
-
             async def ask_in_background(fc: dict) -> None:
                 out = await run_tool("ask_brain", fc.get("args") or {})
+                if not open_:  # he hung up meanwhile
+                    send(out.get("message", ""), channel="voice", kind="answer")
+                    return
                 await browser.send_json({"type": "brain", "text": out.get("message", "")})
                 await gem.send(json.dumps(realtime.brain_response(fc.get("id"), "ask_brain", out.get("message", ""))))
 
@@ -82,6 +106,7 @@ async def relay(browser: WebSocket, model: str | None = None) -> None:
                     elif msg.get("text"):
                         data = json.loads(msg["text"])
                         if data.get("type") == "text" and data.get("text"):
+                            heard.add("user", data["text"])
                             await gem.send(json.dumps({"realtimeInput": {"text": data["text"]}}))
 
             async def downstream():
@@ -101,15 +126,19 @@ async def relay(browser: WebSocket, model: str | None = None) -> None:
                             return
                     sc = m.get("serverContent") or {}
                     if t := (sc.get("inputTranscription") or {}).get("text"):
+                        heard.add("user", t)
                         await browser.send_json({"type": "heard", "text": t})
                     if t := (sc.get("outputTranscription") or {}).get("text"):
+                        heard.add("assistant", t)
                         await browser.send_json({"type": "said", "text": t})
                     for p in (sc.get("modelTurn") or {}).get("parts", []):
                         if d := (p.get("inlineData") or {}).get("data"):
                             await browser.send_bytes(base64.b64decode(d))
                     if sc.get("interrupted"):
+                        heard.flush()
                         await browser.send_json({"type": "interrupted"})
                     if sc.get("turnComplete"):
+                        heard.flush()
                         await browser.send_json({"type": "turn"})
                     if tc := m.get("toolCall"):
                         res = []
@@ -120,7 +149,7 @@ async def relay(browser: WebSocket, model: str | None = None) -> None:
                                 res.append({"id": fc.get("id"), "name": fc["name"], "response": {"result": {"ok": True}}})
                                 continue
                             if fc["name"] == "ask_brain":  # Claude works in the background, the voice keeps talking
-                                background.add(asyncio.create_task(ask_in_background(fc)))
+                                spawn(ask_in_background(fc))
                                 continue
                             out = await run_tool(fc["name"], fc.get("args") or {})
                             res.append({"id": fc.get("id"), "name": fc["name"], "response": {"result": out}})
@@ -131,7 +160,8 @@ async def relay(browser: WebSocket, model: str | None = None) -> None:
 
             tasks = [asyncio.create_task(upstream()), asyncio.create_task(downstream())]
             done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            for t in [*pending, *background]:
+            open_ = False
+            for t in pending:
                 t.cancel()
             for t in done:
                 if t.exception() and not isinstance(t.exception(), (WebSocketDisconnect, websockets.ConnectionClosed)):
@@ -143,6 +173,8 @@ async def relay(browser: WebSocket, model: str | None = None) -> None:
         except Exception:
             pass
     finally:
+        open_ = False
+        heard.flush()
         rt.seconds = time.monotonic() - t0
         usage_add("voice_seconds", int(rt.seconds))
         if not (rt.in_tokens or rt.out_tokens):

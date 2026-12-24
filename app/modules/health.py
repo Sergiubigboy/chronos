@@ -42,17 +42,24 @@ def log_measurements(values: dict, date: str | None = None) -> dict:
     return {"message": "Am notat măsurătorile: " + ", ".join(f"{k} {v:g}" for k, v in clean.items()) + "."}
 
 
+def gym_days(since: str) -> list[str]:
+    """Days with training, wherever he said it: the gym tool, "am fost la sală", a done plan."""
+    db = get_db()
+    days = {r["date"] for r in db.all("SELECT date FROM gym_sessions WHERE date >= ?", (since,))}
+    days |= {r["day"] for r in db.all("SELECT day, key FROM moments WHERE day >= ?", (since,)) if "sala" in r["key"].split()}
+    return sorted(days)
+
+
 @tool("health_log_gym", "Notează o sesiune de sală / antrenament.", {"kind": {"type": "string"}, "note": {"type": "string"},
       "date": {"type": "string"}}, fast=True)
 def log_gym(kind: str = "sala", note: str = "", date: str | None = None) -> dict:
     db = get_db()
     d = date or clock.today().isoformat()
     db.insert("gym_sessions", {"date": d, "kind": kind, "note": note})
-    since = (clock.today() - timedelta(days=6)).isoformat()
-    n = db.scalar("SELECT COUNT(*) FROM gym_sessions WHERE date >= ?", (since,))
     from app.modules.plans import life_log
     r = life_log("Sală" if kind in ("sala", "sală", "gym") else kind.capitalize(), when=d if d != clock.today().isoformat() else None,
                  source="sală")
+    n = len(gym_days((clock.today() - timedelta(days=6)).isoformat()))
     tail = f" ✓ {r['closed']}" if r.get("closed") else ""
     return {"message": f"Bravo. {n} {'antrenament' if n == 1 else 'antrenamente'} în ultimele 7 zile.{tail}"}
 
@@ -75,7 +82,7 @@ def overview() -> dict:
     last = weights[-1] if weights else db.one("SELECT date, grams FROM weights ORDER BY date DESC LIMIT 1")
     week = (clock.today() - timedelta(days=6)).isoformat()
     msg = f"Ultima greutate: {last['grams'] / 1000:g} kg ({last['date']})." if last else "Nicio greutate notată."
-    msg += f" Sală în ultimele 7 zile: {sum(1 for g in gym if g['date'] >= week)}."
-    return {"weights": weights, "measurements": meas, "gym": gym,
+    msg += f" Sală în ultimele 7 zile: {len(gym_days(week))}."
+    return {"weights": weights, "measurements": meas, "gym": gym, "gym_days": gym_days(since),
             "goal_kg": db.kv_get("health.goal_kg") or (db.kv_get("health.legacy_profile") or {}).get("goal_weight"),
             "message": msg}

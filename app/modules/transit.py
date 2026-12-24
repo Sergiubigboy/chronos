@@ -8,10 +8,12 @@ Config: data/config/bus_config.json (personal: home + destinations; not in git).
 """
 from __future__ import annotations
 
+import asyncio
 import csv
 import hashlib
 import io
 import json
+import logging
 import math
 import time
 import unicodedata
@@ -23,8 +25,11 @@ import httpx
 
 from app.core import clock
 from app.core.config import get_settings
+from app.core.tasks import spawn
 from app.core.tools import ToolContext, ToolError, tool
+from app.core.when import parse_when
 
+log = logging.getLogger("kairo.transit")
 GTFS_URL = "https://new.transportlocal.ro/live/gtfs.zip"
 WALK_M_PER_MIN = 80.0
 WALK_DETOUR = 1.3
@@ -71,8 +76,26 @@ def download_gtfs(force: bool = False) -> Path:
     p.parent.mkdir(parents=True, exist_ok=True)
     r = httpx.get(url, timeout=60, follow_redirects=True)
     r.raise_for_status()
-    p.write_bytes(r.content)
+    tmp = p.with_suffix(".new")
+    tmp.write_bytes(r.content)
+    with zipfile.ZipFile(tmp) as z:     # a broken download never replaces a good one
+        z.getinfo("stop_times.txt")
+    tmp.replace(p)
     return p
+
+
+async def refresh() -> None:
+    """Nightly: fetch the timetable again when it is a week old, and rebuild the index away from the event loop."""
+    if not load_config() and not gtfs_zip_path().exists():
+        return
+    try:
+        await asyncio.to_thread(download_gtfs)
+        if load_config():
+            await asyncio.to_thread(get_index)
+        for old in sorted((get_settings().data_dir / "transit").glob("index_*.json"), key=lambda f: f.stat().st_mtime)[:-2]:
+            old.unlink()
+    except Exception as e:  # noqa: BLE001
+        log.warning("timetable: %s", e)
 
 
 def _secs(hms: str) -> int:
@@ -84,6 +107,13 @@ def _read(z: zipfile.ZipFile, name: str) -> list[dict]:
     if name not in z.namelist():
         return []
     return list(csv.DictReader(io.TextIOWrapper(z.open(name), encoding="utf-8-sig")))
+
+
+def _services(calendar: list[dict], cal_dates: list[dict]) -> tuple[dict, list]:
+    """Which days each service runs, and the days that differ."""
+    week = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    return ({c["service_id"]: {"days": [int(c[d]) for d in week], "start": c["start_date"], "end": c["end_date"]} for c in calendar},
+            [[c["service_id"], c["date"], int(c["exception_type"])] for c in cal_dates])
 
 
 def build_index(zip_path: Path, cfg: dict) -> dict:
@@ -130,18 +160,14 @@ def build_index(zip_path: Path, cfg: dict) -> dict:
                         conns[key].append([trip.get("service_id", ""), routes.get(trip.get("route_id"), "?"),
                                            trip.get("trip_headsign", ""), sid, dep, sid2, arr2])
                         break
-    services = {}
-    for c in calendar:
-        services[c["service_id"]] = {"days": [int(c[d]) for d in ("monday", "tuesday", "wednesday", "thursday", "friday",
-                                                                    "saturday", "sunday")],
-                                     "start": c["start_date"], "end": c["end_date"]}
-    exceptions = [[c["service_id"], c["date"], int(c["exception_type"])] for c in cal_dates]
+    services, exceptions = _services(calendar, cal_dates)
     return {"stops": {k: stops[k]["stop_name"] for k in set(origins) | {s for d in dests.values() for s in d["stops"]}},
             "origins": origins, "dests": dests, "conns": conns, "services": services, "exceptions": exceptions,
             "home": list(home)}
 
 
 _index: dict | None = None
+_fetching: asyncio.Task | None = None
 _index_key: str | None = None
 
 
@@ -152,10 +178,15 @@ def get_index() -> dict:
         raise ToolError("Nu am configurat stațiile (data/config/bus_config.json).")
     zp = gtfs_zip_path()
     if not zp.exists():
+        global _fetching
         try:
+            asyncio.get_running_loop()
+        except RuntimeError:        # already in a worker thread: wait for it
             zp = download_gtfs()
-        except Exception as e:  # noqa: BLE001
-            raise ToolError(f"Nu am programul autobuzelor (GTFS): {e}") from e
+        else:                       # answering a request: never block it on a download
+            if _fetching is None or _fetching.done():
+                _fetching = spawn(refresh())
+            raise ToolError("Aduc acum programul autobuzelor. Încearcă peste un minut.")
     key = hashlib.sha1((json.dumps(cfg, sort_keys=True) + str(zp.stat().st_mtime)).encode()).hexdigest()
     if _index_key == key and _index:
         return _index
@@ -232,8 +263,7 @@ def options(dest: str, at: datetime | None = None, n: int = 3) -> dict:
 def next_bus(destination: str, at: str | None = None) -> dict:
     when = None
     if at:
-        h, m = (int(x) for x in at.split(":"))
-        when = clock.now().replace(hour=h, minute=m, second=0)
+        when = parse_when(at)[1] or clock.now()
     o = options(destination, when)
     if not o["options"]:
         return {**o, "message": f"Nu mai e autobuz direct spre {o['label']}. Pe jos: {o['walk_min']} min."}
@@ -245,6 +275,82 @@ def next_bus(destination: str, at: str | None = None) -> dict:
     return {**o, "message": msg}
 
 
+_network: tuple[float, dict] | None = None
+
+
+def network() -> dict:
+    """The whole timetable, for trips between any two stops. Kept in memory until the feed changes."""
+    global _network
+    zp = gtfs_zip_path()
+    if not zp.exists():
+        zp = download_gtfs()
+    stamp = zp.stat().st_mtime
+    if _network and _network[0] == stamp:
+        return _network[1]
+    with zipfile.ZipFile(zp) as z:
+        stops = {r["stop_id"]: r["stop_name"] for r in _read(z, "stops.txt")}
+        routes = {r["route_id"]: r.get("route_short_name") or r.get("route_long_name") or r["route_id"] for r in _read(z, "routes.txt")}
+        trips = {r["trip_id"]: (r.get("service_id", ""), routes.get(r.get("route_id"), "?")) for r in _read(z, "trips.txt")}
+        times: dict[str, list] = {}
+        for r in _read(z, "stop_times.txt"):
+            times.setdefault(r["trip_id"], []).append((int(r["stop_sequence"]), r["stop_id"], _secs(r["departure_time"] or r["arrival_time"])))
+        services, exceptions = _services(_read(z, "calendar.txt"), _read(z, "calendar_dates.txt"))
+    for st in times.values():
+        st.sort()
+    _network = (stamp, {"stops": stops, "trips": trips, "times": times, "services": services, "exceptions": exceptions})
+    return _network[1]
+
+
+def find_stops(stops: dict[str, str], name: str) -> set[str]:
+    """Stops whose name has all the words he said ("piata mare" finds "Piața Mare 2")."""
+    words = [w[:6] for w in _norm(name).replace("-", " ").split() if len(w) > 2 and w not in ("statia", "autobuz")]
+    hit = {sid for sid, n in stops.items() if words and all(w in _norm(n) for w in words)}
+    if hit:
+        return hit
+    some = sorted({n for n in stops.values() if any(w in _norm(n) for w in words)})
+    raise ToolError(f"Nu găsesc stația „{name}”." + (f" Poate: {', '.join(some[:6])}?" if some else ""))
+
+
+def _hm(s: int) -> str:
+    return f"{(s // 3600) % 24:02d}:{(s // 60) % 60:02d}"
+
+
+def _between(origin: str, destination: str, when: datetime) -> dict:
+    net = network()
+    a, b = find_stops(net["stops"], origin), find_stops(net["stops"], destination)
+    svc, now_s, rows = active_services(net, when.date()), when.hour * 3600 + when.minute * 60, {}
+    for tid, st in net["times"].items():
+        service, route = net["trips"].get(tid, ("", "?"))
+        if service not in svc:
+            continue
+        start = None
+        for _, sid, t in st:
+            if sid in a:
+                start = (sid, t)        # the last matching stop before the destination: the shortest ride
+            elif sid in b and start and start[1] >= now_s:
+                rows.setdefault((route, start[1]), (t, {"route": route, "from": net["stops"][start[0]], "to": net["stops"][sid],
+                                                        "departs": _hm(start[1]), "arrives": _hm(t)}))
+                break
+    best = [r for _, r in sorted(rows.values(), key=lambda x: x[0])[:4]]
+    if not best:
+        return {"options": [], "message": f"Nu mai găsesc un autobuz direct de la {origin} la {destination} în ziua aceea."}
+    f = best[0]
+    later = ", ".join(f"{r['route']} la {r['departs']}" for r in best[1:])
+    return {"options": best, "message": f"Linia {f['route']} din {f['from']} la {f['departs']}, ajunge la {f['to']} la {f['arrives']}."
+                                        + (f" Apoi: {later}." if later else "")}
+
+
+@tool("transit_between", "Autobuzul direct între oricare două stații din oraș („de la gară la piață”).",
+      {"origin": {"type": "string"}, "destination": {"type": "string"},
+       "at": {"type": "string", "description": "de la ce oră, implicit acum"}}, required=["origin", "destination"], fast=True)
+async def between(origin: str, destination: str, at: str | None = None) -> dict:
+    when = (parse_when(at)[1] if at else None) or clock.now()
+    try:
+        return await asyncio.to_thread(_between, origin, destination, when)
+    except httpx.HTTPError as e:
+        raise ToolError("Nu pot aduce acum programul autobuzelor.") from e
+
+
 @tool("transit_leave_by", "Când plec ca să ajung la o destinație la o oră dată. Poate crea un plan „pleacă”.",
       {"destination": {"type": "string"}, "arrive_by": {"type": "string", "description": "HH:MM"},
        "create_commitment": {"type": "boolean"}}, required=["destination", "arrive_by"], fast=True)
@@ -252,8 +358,10 @@ def leave_by(destination: str, arrive_by: str, create_commitment: bool = False, 
     idx = get_index()
     key = find_dest(idx, destination)
     d = idx["dests"][key]
-    h, m = (int(x) for x in arrive_by.split(":"))
-    target = h * 3600 + m * 60
+    t = parse_when(arrive_by, day=clock.today().isoformat())[1]
+    if not t:
+        raise ToolError(f"Nu înțeleg ora „{arrive_by}”.")
+    target = t.hour * 3600 + t.minute * 60
     today = clock.today()
     svc = active_services(idx, today)
     best = None

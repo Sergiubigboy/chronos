@@ -9,7 +9,6 @@ from datetime import datetime, timedelta
 from app.core import clock, prefs
 from app.core.db import get_db
 from app.core.events import bus
-from app.core.money import fmt
 from app.core.tasks import spawn
 from app.core.tools import ToolError, tool
 from app.integrations import bambu
@@ -138,7 +137,7 @@ def _transition(state: str, job: str) -> None:
         end = _remember(cur, "gata", took)
         text = f"Gata la imprimantă: {_quoted(cur['job'])}." + (f" A durat {duration(took)}." if took else "")
         if end["grams"]:
-            text += f" Cam {end['grams']} g de filament" + (f", {fmt(end['cost_minor'])} cu tot cu curent." if end["cost_minor"] else ".")
+            text += f" Cam {end['grams']} g de filament."
         if end["order"]:
             text += f" E pentru comanda {end['order']['label']}?"
         _say(text, [[{"text": "Da, comanda e gata", "data": f"order_ready:{end['order']['id']}"}]] if end["order"] else None)

@@ -85,7 +85,7 @@ def _streak(days: list[str]) -> int:
 
 
 def recap(period: str | None = None) -> dict:
-    from app.modules import finance, health, studio, work
+    from app.modules import finance, health, studio
     t = clock.today()
     a, b, name = _bounds(period or f"{t:%Y-%m}")
     s, e = a.isoformat(), min(b, t).isoformat()
@@ -114,7 +114,6 @@ def recap(period: str | None = None) -> dict:
                 months.append({"month": m, "in_minor": g["in_minor"], "out_minor": g["out_minor"],
                                "done": sum(1 for d in done if d["day"][:7] == f"{name}-{m:02d}")})
     w = db.all("SELECT date, grams FROM weights WHERE date BETWEEN ? AND ? ORDER BY date", span)
-    hours = work.by_project(s, e)
     return {
         "period": f"{a:%Y}" if len(name) == 4 else f"{a:%Y-%m}", "name": name, "start": s, "end": e, "running": b > t,
         "money": {**f, "best": {"name": best["name"], "profit_minor": best["profit_minor"]} if best and best["profit_minor"] > 0 else None,
@@ -124,7 +123,6 @@ def recap(period: str | None = None) -> dict:
                  "kept": closed.get("done", 0), "missed": closed.get("missed", 0)},
         "journal": {"days": len({j["day"] for j in journal}), "words": sum(len(j["text"].split()) for j in journal), "streak": _streak([j["day"] for j in journal])},
         "gym": len([d for d in health.gym_days(s) if d <= e]), "prints": studio.print_stats(s, e),
-        "work": {"minutes": sum(h["minutes"] for h in hours), "projects": hours},
         "weight": {"from": w[0]["grams"], "to": w[-1]["grams"]} if len(w) > 1 else None, "months": months,
     }
 
@@ -140,14 +138,12 @@ def recap_text(r: dict) -> str:
         bits.append(f"sală în {r['gym']} zile")
     if r["prints"]["count"]:
         bits.append(f"{r['prints']['count']} printuri în {r['prints']['minutes'] // 60} ore")
-    if r["work"]["minutes"]:
-        bits.append(f"{r['work']['minutes'] // 60} ore lucrate")
     if r["journal"]["days"]:
         bits.append(f"jurnal în {r['journal']['days']} zile, {r['journal']['words']} cuvinte")
     return f"{r['name'].capitalize()}: " + "; ".join(bits) + "."
 
 
-@tool("recap", "O lună sau un an în cifre: bani, ce a făcut, sală, jurnal, printuri, ore lucrate.",
+@tool("recap", "O lună sau un an în cifre: bani, ce a făcut, sală, jurnal, printuri.",
       {"period": {"type": "string", "description": "'2026' sau '2026-12'; gol = luna asta"}})
 def recap_tool(period: str | None = None) -> dict:
     r = recap(period)

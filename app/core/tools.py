@@ -96,6 +96,9 @@ async def call(name: str, args: dict | None = None, ctx: ToolContext | None = No
         res.setdefault("message", "Gata.")
         from app.core.events import bus
         bus.publish("tool", {"name": name, "module": t.module})
+        if t.module == "home":
+            from app.modules import autopilot
+            autopilot.saw(name, kwargs, ctx.channel)
         return res
     except ToolError as e:
         return {"ok": False, "message": str(e)}
@@ -133,6 +136,6 @@ def load_all() -> None:
     import importlib
     for m in ("finance", "journal", "plans", "meals", "health", "home",
               "transit", "memory", "system", "dev", "update", "projects", "desk", "printer",
-              "lists", "dates", "bills", "studio", "work", "rules", "agenda", "noticed", "recall"):
+              "lists", "dates", "bills", "studio", "rules", "autopilot", "phone", "agenda", "noticed", "recall"):
         importlib.import_module(f"app.modules.{m}")
     _loaded = True

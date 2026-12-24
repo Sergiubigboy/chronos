@@ -15,8 +15,8 @@ from app.core.tools import call, load_all
 
 
 async def everyday(now) -> None:
-    """Lists, bills, orders, filament, prints, hours, rules, days and a calendar, all invented."""
-    from app.modules import studio, work
+    """Lists, bills, orders, prints, gestures, rules, days and a calendar, all invented."""
+    from app.modules import studio
     db = get_db()
     day = lambda n: (now + timedelta(days=n)).date().isoformat()  # noqa: E731
     await call("list_add", {"items": "lapte, ouă, cafea boabe, hârtie de copt"})
@@ -33,16 +33,13 @@ async def everyday(now) -> None:
     await call("order_add", {"what": "cadou foto luminat", "customer": "Ioana", "price": 160, "due": day(5)})
     await call("order_add", {"what": "organizator birou", "customer": "Vlad", "price": 85})
     await call("order_update", {"name": "Vlad", "status": "gata"})
-    await call("filament_add", {"name": "PETG negru", "cost": 92})
-    await call("filament_use", {"name": "PETG negru", "grams": 885})
-    await call("filament_add", {"name": "PLA mat alb", "cost": 79})
-    await call("filament_use", {"name": "PLA mat alb", "grams": 260})
     for d, job, mins, g, how in ((9, "Organizator_birou_v3", 412, 186, "gata"), (6, "Suport chei perete", 95, 38, "gata"), (4, "Lampă straturi", 640, 270, "oprit"), (2, "Cadou foto Ioana test", 178, 64, "gata")):
         studio.print_ended(job, how, clock.iso(now - timedelta(days=d)), mins, g)
-    for d, p, h in ((12, "moviris", 3), (9, "moviris", 4.5), (8, "print3d", 2), (5, "moviris", 2.5), (3, "print3d", 3.5)):
-        await call("work_log", {"hours": h, "project": p, "when": day(-d)})
-    db.insert("work_sessions", {"project_id": work._project("moviris")["id"], "what": "rame noi", "start": clock.iso(now - timedelta(minutes=48))})
     await call("finance_add_transaction", {"amount": 900, "direction": "in", "note": "fotografii eveniment", "project": "moviris", "account": "Card BT", "date": day(-5)})
+    for n in range(8, 1, -1):      # the same light every evening: Kairo offers to do it
+        t = (now - timedelta(days=n)).replace(hour=22, minute=random.choice((20, 25, 35)))
+        db.insert("home_log", {"ts": clock.iso(t), "key": "scene:film", "step_json": '{"type": "scene", "name": "film"}'})
+    db.kv_set("reflect.last", {"day": day(0), "items": ["Ziua mamei, pe 8 martie.", "Netflix, 40 de lei pe lună."]})
     await call("rules_add", {"title": "Lumină caldă seara", "event": "arrive", "after": "18:00", "steps": [{"type": "scene", "name": "seara"}]})
     await call("rules_add", {"title": "Print gata", "event": "print_done", "steps": [{"type": "pulse", "color": "verde", "times": 4}]})
     for title, a, b, place in (("Curs Rezistența materialelor", "12:00", "14:00", "Sala 214"), ("Laborator CAD", "16:00", "18:00", "")):

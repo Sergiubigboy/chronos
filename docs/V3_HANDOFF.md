@@ -84,7 +84,8 @@ node scripts/ui_check.cjs   # with the demo running on :8431: every screen and s
 - [x] 45. Read the firmware (sleep from the phone was undone at once, a noisy slider kept the screens awake, a press in the dark acted); tests, lint, build, a full run in the browser, before/after screenshots, PR
 
 ## Everyday round
-- [x] 46. Lists, important days, bills and forecast, orders, filament and print cost, hours, house rules, calendar, "Kairo a observat", search, recap, iPhone shortcut (decisions 48 to 56)
+- [x] 46. Lists, important days, bills and forecast, orders, house rules, calendar, "Kairo a observat", search, recap, iPhone shortcut (decisions 48 to 56)
+- [x] 47. Automations offered from what he does by hand, payments from iPhone notifications, nightly notes from conversations, alarm offer before an early start (decisions 57 to 60)
 
 ## Next (not started)
 - Switching the Pi to this version needs one `sudo systemctl restart kairo-core`; later updates restart every process by themselves.

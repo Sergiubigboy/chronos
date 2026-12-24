@@ -15,8 +15,7 @@ from app.modules import actions as house
 log = logging.getLogger("kairo.rules")
 
 EVENTS = {"arrive": "când ajungi la birou", "leave": "când pleci de la birou", "sunset": "la apus", "sunrise": "la răsărit", "time": "la ora",
-          "print_done": "când e gata printul", "print_problem": "când se oprește printul", "timer": "când sună cronometrul",
-          "work_start": "când te apuci de lucru", "work_stop": "când termini de lucrat"}
+          "print_done": "când e gata printul", "print_problem": "când se oprește printul", "timer": "când sună cronometrul"}
 DAILY = ("sunset", "sunrise", "time")
 COOLDOWN = timedelta(minutes=10)      # the sensor may lose him for a moment; the house should not blink with it
 LATE = timedelta(minutes=20)          # after a restart, a rule that is long past waits for tomorrow
@@ -41,7 +40,7 @@ def _hour(v: str | None) -> str | None:
 
 def describe(r: dict) -> str:
     from app.modules.plans import describe_repeat
-    s = EVENTS[r["event"]] + (f" {r['at']}" if r["event"] == "time" else "")
+    s = EVENTS.get(r["event"], r["event"]) + (f" {r['at']}" if r["event"] == "time" else "")
     s += f", după {r['after']}" if r["after"] else ""
     s += f", până în {r['before']}" if r["before"] else ""
     s += f", {describe_repeat(r['days'])}" if r["days"] else ""
@@ -54,7 +53,7 @@ def all_() -> list[dict]:
 
 
 @tool("rules_add", "O regulă a casei: când se întâmplă ceva, Kairo face singur ceva. event: arrive/leave (la birou), sunset, sunrise, time (cu at), "
-      "print_done, print_problem, timer, work_start, work_stop. steps ca la plans_attach_actions: "
+      "print_done, print_problem, timer. steps ca la plans_attach_actions: "
       '[{"type":"scene","name":"seara"}], [{"type":"lights","on":false}], [{"type":"pulse","color":"verde","times":5}], '
       '[{"type":"music","query":"..."}], [{"type":"say","text":"..."}], [{"type":"ac","mode":"heat","temperature":22}], [{"type":"wait","minutes":5}].',
       {"title": {"type": "string", "description": "scurt: „Lumină caldă seara”"}, "event": {"type": "string", "enum": list(EVENTS)},

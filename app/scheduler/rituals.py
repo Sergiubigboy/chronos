@@ -130,13 +130,14 @@ async def year_recap() -> str:
 
 
 async def nightly() -> None:
-    """Conversation summary of yesterday into the vault, habits learned from the last weeks, daily backup."""
+    """Reads yesterday's conversation, writes down what he said and nobody noted, keeps a summary; habits learned from the last weeks, daily backup."""
     from app.integrations import fx
-    from app.modules import memory, plans, transit
+    from app.modules import autopilot, memory, plans, transit
     await fx.refresh()
     await transit.refresh()
     try:
         plans.learn()
+        autopilot.clean()
         if clock.today().weekday() == 6:
             await learn_from_journal()
     except Exception:  # noqa: BLE001
@@ -144,15 +145,23 @@ async def nightly() -> None:
     y = (clock.today() - timedelta(days=1)).isoformat()
     convo = memory.messages_for_day(y)
     if convo:
-        s = await _brain().complete(f"Rezumă în 3–6 rânduri conversația de ieri ({y}) cu {get_settings().owner_name}: "
-                                    f"decizii, promisiuni, lucruri de ținut minte. Doar rezumatul.\n\n{convo[:8000]}",
-                                    proactive=False)
+        noted, s = _split(await _brain().complete(prompt("reflect", date=y, convo=convo[-9000:]), proactive=False))
         memory.save_conversation_summary(y, s or convo[:3000])
+        get_db().kv_set("reflect.last", {"day": clock.today().isoformat(), "items": noted})
     try:
         from app.core.backup import run_backup
         run_backup()
     except Exception:  # noqa: BLE001
         log.exception("backup failed")
+
+
+def _split(text: str | None) -> tuple[list[str], str]:
+    """The nightly answer: what was written down, then the summary."""
+    head, _, summary = (text or "").partition("REZUMAT:")
+    if "NOTAT:" not in head:
+        return [], (text or "").strip()
+    items = [x.strip(" -•*").strip() for x in head.split("NOTAT:", 1)[1].splitlines()]
+    return [x[:160] for x in items if x and x.lower().strip(" .„”") != "nimic"][:5], summary.strip()
 
 
 async def learn_from_journal() -> str | None:

@@ -30,7 +30,7 @@ JOURNAL_MIN = 15
 SAY_WAIT_S = 40   # a phone shortcut gives up after a minute; a longer answer comes as a message
 JOURNAL_TOOLS = {"journal_add", "journal_edit", "journal_delete", "journal_day", "journal_days", "journal_search",
                  "journal_on_this_day", "journal_week_material", "journal_save_summary"}
-PUBLIC = ("/api/health", "/api/auth/", "/api/say", "/confirm/", "/manifest", "/assets/", "/icons/", "/sw.js", "/favicon")
+PUBLIC = ("/api/health", "/api/auth/", "/api/say", "/api/phone", "/confirm/", "/manifest", "/assets/", "/icons/", "/sw.js", "/favicon")
 
 
 def signer() -> URLSafeTimedSerializer:
@@ -193,7 +193,7 @@ async def tool_call(name: str, request: Request):
 async def today():
     """The Today screen: the day as one list (your plans + what Kairo does), what you did, tomorrow, money, bus."""
     from app.core.notify import recent
-    from app.modules import finance, lists, meals, noticed, printer, work
+    from app.modules import finance, lists, meals, noticed, printer
     from app.modules import plans as pl
     db = get_db()
     now = clock.now()
@@ -225,7 +225,7 @@ async def today():
                   "month_in": s_month["in_minor"], "total": s_month["total_minor"], "goal": s_month["goal"]},
         "food": meals.today_kcal() if prefs.get("food_tracking") else None, "bus": bus_info,
         "printer": printer.glance(), "noticed": noticed.cards(noticed.SHOW),
-        "lists": [{"name": x["name"], "left": x["left"]} for x in lists.overview() if x["left"]], "work": work.current(), "away": pl.is_away(now.date()), "recent": recent(3),
+        "lists": [{"name": x["name"], "left": x["left"]} for x in lists.overview() if x["left"]], "away": pl.is_away(now.date()), "recent": recent(3),
     }
 
 
@@ -247,12 +247,10 @@ async def finance_overview(period: str = "month"):
 @app.get("/api/finance/project/{slug}")
 async def finance_project(slug: str):
     from app.modules import finance
-    from app.modules import studio, work
+    from app.modules import studio
     try:
         d = finance.project_detail(slug)
-        slug = d["project"]["slug"]
-        month = work.by_project(clock.today().replace(day=1).isoformat(), clock.today().isoformat())
-        return {**d, **studio.overview(slug), "work": next((w for w in month if w["slug"] == slug), None)}
+        return {**d, **studio.overview(d["project"]["slug"])}
     except ToolError as e:
         raise HTTPException(404, str(e)) from e
 
@@ -458,7 +456,8 @@ async def recap_view(period: str | None = None):
 
 @app.get("/api/shortcut")
 async def shortcut_get():
-    return {"key": get_db().kv_get("say.key")}
+    from app.modules import phone
+    return {"key": get_db().kv_get("say.key"), "last_payment": phone.last()}
 
 
 @app.post("/api/shortcut")
@@ -489,6 +488,18 @@ async def say(body: dict, request: Request):
         return PlainTextResponse(task.result().text)
     task.add_done_callback(lambda t: t.cancelled() or t.exception() or send(t.result().text))
     return PlainTextResponse("Mai am puțin de lucru la asta. Îți scriu când e gata.")
+
+
+@app.post("/api/phone")
+async def phone_note(body: dict, request: Request):
+    """A notification or a Wallet payment forwarded by an iPhone automation. Same key as the shortcut."""
+    from app.modules import phone
+    key = get_db().kv_get("say.key")
+    if not key:
+        raise HTTPException(403, "Scurtătura nu e pornită.")
+    await check_pin("say", request.headers.get("x-kairo-key") or "", key)
+    part = lambda k: str(body.get(k) or "")[:1000]  # noqa: E731
+    return phone.receive(part("title"), part("text") or part("amount"), part("merchant"), part("card"))
 
 
 @app.get("/api/printer")

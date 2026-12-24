@@ -1,11 +1,11 @@
-"""What deserves attention today, found by code in the data: a bill, a deadline, a birthday, a roll that ends.
+"""What deserves attention today, found by code in the data: a bill, a deadline, a birthday, something he always does by hand.
 
 At most a few cards, each with the button that solves it. They wait on the Today page and in the morning briefing;
 they never send messages of their own."""
 from __future__ import annotations
 
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from app.core import clock
 from app.core.db import get_db
@@ -27,14 +27,6 @@ def _do(label: str, tool_: str, **args) -> dict:
 
 def _go(label: str, page: str, sub: str | None = None) -> dict:
     return {"label": label, "go": [page, sub]}
-
-
-def _work():
-    from app.modules import work
-    s = work.current()
-    if s and s["minutes"] >= work.FORGOTTEN_H * 60:
-        yield _card(f"work:{s['id']}", 95, "Ceasul de lucru încă merge", f"{s['project']}, de {work.span(s['minutes'])}.",
-                    _do("Oprește-l acum", "work_stop"), _do("Șterge-l", "work_stop", discard=True))
 
 
 def _orders():
@@ -72,12 +64,38 @@ def _dates():
                     f"{in_days(d['days']).capitalize()}." + (f" {d['note']}" if d["note"] else ""), hide_days=30)
 
 
-def _filament():
-    from app.modules import studio
-    for f in studio.filament():
-        if f["low"] and f["pct"] is not None:
-            yield _card(f"filament:{f['name']}:{'loaded' if f['loaded'] else f['id']}", 50, f"{f['name']} e pe terminate", f"Mai sunt cam {f['grams_left']} g." if f["grams_left"] is not None else f"Mai e {f['pct']}%.",
-                        _do("Pune pe listă", "list_add", items=f"filament {f['name']}"), hide_days=14)
+def _house():
+    from app.modules import autopilot
+    for s in autopilot.suggestions():
+        yield _card(f"auto:{s['key']}", 65, s["title"], s["text"], _do("Da, fă-o singur", "rules_add", **s["rule"]),
+                    _do("Nu", "noticed_hide", key=f"auto:{s['key']}"), hide_days=365)
+
+
+def _tomorrow():
+    """Something in the calendar tomorrow morning, and no alarm that leaves time for it."""
+    from app.modules import agenda, plans
+    now = clock.now()
+    if now.hour < 17:
+        return
+    day = clock.today() + timedelta(days=1)
+    first = next((e for e in agenda.events(day) if e["time"]), None)
+    if not first or first["time"] > "11:00":
+        return
+    start = datetime.fromisoformat(f"{day}T{first['time']}")
+    plans.materialize()
+    wake = get_db().scalar("SELECT at FROM plans WHERE title = 'Trezire' AND day = ? AND state IN ('planned', 'postponed') ORDER BY at LIMIT 1", (day.isoformat(),))
+    if wake and datetime.fromisoformat(wake) <= start - timedelta(minutes=45):
+        return
+    good = (start - timedelta(minutes=90)).strftime("%H:%M")
+    yield _card(f"wake:{day}", 92, f"Mâine începi la {first['time']}", f"{first['title']}. " + (f"Trezirea e la {wake[11:16]}." if wake else "N-ai nicio trezire pusă."),
+                _do(f"Trezește-mă la {good}", "plans_wake", at=good, when="mâine"))
+
+
+def _written():
+    """What Kairo wrote down by himself last night, so nothing happens behind his back."""
+    r = get_db().kv_get("reflect.last") or {}
+    if r.get("day") == clock.today().isoformat() and r.get("items"):
+        yield _card(f"reflect:{r['day']}", 45, "Am notat din ce am vorbit", " ".join(r["items"]), hide_days=30)
 
 
 def _money():
@@ -123,7 +141,7 @@ def cards(limit: int | None = None) -> list[dict]:
     hidden = get_db().kv_get("noticed.hidden") or {}
     today = clock.today().isoformat()
     out = []
-    for source in (_work, _orders, _bills, _dates, _filament, _money, _spending):
+    for source in (_tomorrow, _orders, _bills, _dates, _house, _written, _money, _spending):
         try:
             out += [c for c in source() if hidden.get(c["key"], "") <= today]
         except Exception:  # noqa: BLE001 - one broken check must not empty the page
@@ -136,7 +154,7 @@ def line(limit: int = 3) -> str:
     return "; ".join(f"{c['title']}: {c['text'].rstrip('.')}" for c in cards(limit) if c["weight"] >= 50)
 
 
-@tool("noticed_list", "Ce merită atenție acum: plăți, comenzi cu termen, zile de naștere, filament pe terminate, bani neîncasați.", fast=True)
+@tool("noticed_list", "Ce merită atenție acum: plăți, comenzi cu termen, zile de naștere, automatizări propuse, bani neîncasați.", fast=True)
 def list_() -> dict:
     rows = cards()
     return {"cards": rows, "message": "\n".join(f"{c['title']}. {c['text']}" for c in rows) or "Nimic care să nu poată aștepta."}

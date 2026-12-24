@@ -104,7 +104,7 @@ export function You() {
 
       <Section title="Mai mult">
         <ul className="lines">
-          <li><button className="line" onClick={() => go("tu", "cifre")}><Icon name="chart" /><span className="grow"><span className="t">Luna și anul în cifre</span><span className="sub">bani, ore, sală, ce ai făcut</span></span><Icon name="chevron" size={16} /></button></li>
+          <li><button className="line" onClick={() => go("tu", "cifre")}><Icon name="chart" /><span className="grow"><span className="t">Luna și anul în cifre</span><span className="sub">bani, sală, ce ai făcut</span></span><Icon name="chevron" size={16} /></button></li>
           <li><button className="line" onClick={() => go("tu", "casa")}><Icon name="home" /><span className="grow"><span className="t">Casă</span><span className="sub">lumini, muzică, aer, reguli</span></span><Icon name="chevron" size={16} /></button></li>
           <li><button className="line" onClick={() => (data.away ? act("plans_away_end") : openTalk("text"))}><Icon name="sun" /><span className="grow"><span className="t">{data.away ? `Plecat până pe ${data.away.end_day}` : "Plec câteva zile"}</span><span className="sub">{data.away ? "apasă ca să revii de azi" : "spune-i cât lipsești; zilele nu se pun ca ratate"}</span></span><Icon name="chevron" size={16} /></button></li>
           <li><button className="line" onClick={() => go("tu", "setari")}><Icon name="settings" /><span className="grow"><span className="t">Setări</span><span className="sub">cât insistă, ore, voce, aspect</span></span><Icon name="chevron" size={16} /></button></li>

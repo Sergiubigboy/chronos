@@ -112,3 +112,9 @@ Assumptions taken while building without asking (BRIEF rule 2). Newest at the bo
 43. **Who he is lives in memory, not in the prompt.** The prompt is in a public repo; facts come from `data/` and he can
     correct them by talking. `finance_archive_project` puts away a project that isn't his.
 44. **Changing its own code is a setting** (`dev_enabled`). Its commits carry only an id, never his words, because the repo may be public.
+45. **The printer is only read, over the local network.** Kairo listens to the Bambu MQTT reports (port 8883) and never sends
+    a command except "send me the full state". Reading does not need Developer Mode, so the printer stays on its cloud and app.
+46. **The access code is typed in Settings, not in `.env` or the chat.** It is tried first and kept in the local database only if
+    the printer answers. It is sent only to private addresses; the printer's certificate is self-signed, so it is not verified.
+47. **One message per event**: done, paused, failed. A print he cancels himself is not reported. The last state is saved, so a
+    print that ends during a restart is still announced. `printer_status` answers everything else.

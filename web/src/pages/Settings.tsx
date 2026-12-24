@@ -4,6 +4,7 @@ import { toast } from "../lib/toast";
 import { go } from "../lib/nav";
 import { getTheme, setTheme, Theme } from "../lib/theme";
 import { Icon } from "../components/Icon";
+import { PrinterSetup } from "../components/PrinterSetup";
 import { PageHead, Seg, Stepper, Toggle, Waiting } from "../components/ui";
 
 type Pref = { key: string; type: string; label: string; group: string; help?: string; value: any; min?: number; max?: number; step?: number; choices?: string[] };
@@ -11,10 +12,10 @@ type S = { prefs: Pref[]; usage: { message: string }; integrations: { name: stri
 
 const CHOICE_RO: Record<string, string> = { auto: "auto", gentle: "blând", normal: "normal", firm: "ferm", "1": "doar mesaj", "2": "normal", "3": "insistent" };
 const STEP_RO = ["Telegram", "Voce", "Lumini", "Insistă", "Ratat"];
-const ORDER = ["Cât insistă", "Planuri", "Ritualuri", "Voce", "Mâncare", "Costuri", "Schimbări în cod", "General"];
+const ORDER = ["Cât insistă", "Planuri", "Ritualuri", "Voce", "Imprimantă", "Mâncare", "Costuri", "Schimbări în cod", "General"];
 const ABOUT: Record<string, string> = {
   "Cât insistă": "amânări, pași, ton", Planuri: "când îți amintește, ce învață", Ritualuri: "dimineața, seara, rapoarte", Voce: "când închide singur",
-  Mâncare: "mese și calorii", Costuri: "limite pe zi", "Schimbări în cod": "actualizări și modificări", General: "numele lui",
+  Imprimantă: "ce printează, când e gata", Mâncare: "mese și calorii", Costuri: "limite pe zi", "Schimbări în cod": "actualizări și modificări", General: "numele lui",
 };
 const WEEK: [string, string][] = [["MO", "luni"], ["TU", "marți"], ["WE", "miercuri"], ["TH", "joi"], ["FR", "vineri"], ["SA", "sâmbătă"], ["SU", "duminică"]];
 const RITUALS: Record<string, [string, string][]> = {
@@ -62,6 +63,7 @@ export function Settings() {
                 onChange={async (at) => { const x = await act("system_set_ritual_time", { ritual: r, at }); if (x.ok) setS((o) => o && { ...o, rituals: { ...o.rituals, [r]: at } }); }} />)}
             </div>
           ))}
+          {g === "Imprimantă" && <PrinterSetup />}
           {g === "Costuri" && <p className="hint">{s.usage.message}</p>}
         </Fold>
       ))}

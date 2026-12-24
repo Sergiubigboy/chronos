@@ -293,6 +293,8 @@ button.line:hover .t { text-decoration: underline; text-decoration-color: var(--
 .glance > * + * { border-top: 1px solid var(--line); }
 .glance-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; min-height: 48px; padding: 6px 0; color: var(--muted); }
 .glance-row .v { color: var(--text); font-weight: 540; display: flex; gap: 12px; align-items: center; text-align: right; } .glance-row .v.wrap { font-weight: 420; font-size: 15px; }
+.glance-row .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .glance-row .cut + .v { flex: none; }
+.printer-setup { padding: 11px 0; } .printer-setup .actions { margin-top: 16px; }
 .meter { width: 84px; height: 6px; border-radius: 3px; background: var(--raised-2); overflow: hidden; } .meter i { display: block; height: 100%; border-radius: 3px; background: var(--go); }
 
 /* ── Bani ────────────────────────────────── */

@@ -11,7 +11,7 @@ import { You } from "./You";
 
 type Line = { id: string; ts: string; who: "tu" | "kairo" | "sys" | "tool"; text: string; via?: string };
 type Msg = { id: number; ts: string; role: string; channel: string; text: string };
-type T = { name: string; next: Plan | null; day: { items: Plan[] }; tokens_left: number };
+type T = { name: string; next: Plan | null; day: { items: Plan[] }; tokens_left: number; printer: null | { active: boolean; percent?: number } };
 
 const OPEN = ["planned", "active", "postponed"];
 const VOICE_RO: Record<string, string> = { idle: "aștept", listening: "ascult", thinking: "gândesc", speaking: "vorbesc", muted: "somn", sleep: "somn" };
@@ -67,7 +67,7 @@ function Pane({ title, right, children, grow, active }: { title: string; right?:
 }
 
 export function Desk() {
-  const { data } = useData<T>("/api/today", ["tool", "plan", "chat", "notify", "focus"]);
+  const { data } = useData<T>("/api/today", ["tool", "plan", "chat", "notify", "focus", "printer"]);
   const [lines, setLines] = useState<Line[]>([]);
   const [voice, setVoice] = useState("idle");
   const [asleep, setAsleep] = useState(false);
@@ -177,6 +177,7 @@ export function Desk() {
         ))}
         <span className="grow" />
         {timer && left > 0 && <span className="warm">⏱ {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</span>}
+        {data?.printer?.active && <span className="muted">print {data.printer.percent}%</span>}
         {asleep && <span className="warm">somn</span>}
         {away && <span className="faint">plecat</span>}
         <span className={`vs ${voice}`}><span className="led" />{VOICE_RO[voice] || voice}</span>

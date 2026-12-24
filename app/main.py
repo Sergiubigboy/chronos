@@ -73,11 +73,14 @@ async def lifespan(app: FastAPI):
     if not getattr(app.state, "no_scheduler", False):
         sched.start()
     app.state.scheduler = sched
-    from app.modules import desk, dev
+    from app.modules import desk, dev, printer
     desk.resume_timer()
+    if not getattr(app.state, "no_scheduler", False):
+        await printer.start()
     after = spawn(dev.after_start())
     yield
     after.cancel()
+    await printer.stop()
     await sched.stop()
     from app.agent.brain import brain
     await brain.close()
@@ -188,7 +191,7 @@ async def tool_call(name: str, request: Request):
 async def today():
     """The Today screen: the day as one list (your plans + what Kairo does), what you did, tomorrow, money, bus."""
     from app.core.notify import recent
-    from app.modules import finance, meals
+    from app.modules import finance, meals, printer
     from app.modules import plans as pl
     db = get_db()
     now = clock.now()
@@ -218,7 +221,8 @@ async def today():
         "tokens_left": pl.tokens_left(), "emergency_left": pl.emergency_left(), "tone": pl.tone(), "learned": learned,
         "money": {"today_out": s_today["out_minor"], "today_in": s_today["in_minor"], "month_out": s_month["out_minor"],
                   "month_in": s_month["in_minor"], "total": s_month["total_minor"], "goal": s_month["goal"]},
-        "food": meals.today_kcal() if prefs.get("food_tracking") else None, "bus": bus_info, "away": pl.is_away(now.date()), "recent": recent(3),
+        "food": meals.today_kcal() if prefs.get("food_tracking") else None, "bus": bus_info,
+        "printer": printer.glance(), "away": pl.is_away(now.date()), "recent": recent(3),
     }
 
 
@@ -387,6 +391,7 @@ async def settings_get():
     from app.integrations.wled import get_wled
     from app.core import backup
     from app.scheduler.rituals import ritual_times
+    from app.modules import printer
     from app.modules.system import usage
     s = get_settings()
     return {
@@ -397,6 +402,7 @@ async def settings_get():
             {"name": "Telegram", "ok": bool(s.telegram_bot_token and s.telegram_owner_id), "hint": "TELEGRAM_BOT_TOKEN"},
             {"name": "LED-uri (WLED)", "ok": not getattr(get_wled(), "simulated", False), "hint": "WLED_URL"},
             {"name": "Home Assistant", "ok": not getattr(get_ha(), "simulated", False), "hint": "HA_URL + HA_TOKEN"},
+            {"name": "Imprimanta 3D", "ok": printer.config() is not None, "hint": "legătura: Setări, Imprimantă"},
             {"name": "Voce", "ok": s.voice_enabled, "hint": "VOICE_ENABLED"},
             {"name": "Modul dev", "ok": bool(prefs.get("dev_enabled")), "hint": "Setări, Schimbări în cod"},
         ],
@@ -409,6 +415,31 @@ async def settings_get():
 async def settings_set(body: dict):
     r = await toolreg.call("system_set_pref", {"key": body.get("key"), "value": str(body.get("value"))})
     return r
+
+
+@app.get("/api/printer")
+async def printer_get():
+    from app.modules import printer
+    cfg = printer.config() or {}
+    return {**printer.status(), "name": cfg.get("name"), "host": cfg.get("host"), "serial": cfg.get("serial")}
+
+
+@app.post("/api/printer/find")
+async def printer_find():
+    from app.integrations import bambu
+    return {"found": await bambu.discover()}
+
+
+@app.post("/api/printer")
+async def printer_connect(body: dict):
+    from app.modules import printer
+    return await printer.connect(*(str(body.get(k) or "") for k in ("host", "serial", "code", "name")))
+
+
+@app.post("/api/printer/forget")
+async def printer_forget():
+    from app.modules import printer
+    return await printer.forget()
 
 
 @app.post("/api/backup")

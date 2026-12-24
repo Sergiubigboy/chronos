@@ -212,9 +212,10 @@ const ok = (what, pass, more = "") => { if (!pass) bad++; console.log(`${pass ? 
     await p.locator(".seen .icon-btn").first().click();
     await p.waitForTimeout(500);
     ok("a hidden card leaves the page", (await p.locator(".seen b").first().innerText()) !== first);
-    await p.click('.running .btn');
-    await p.waitForSelector(".running", { state: "detached" });
-    ok("the work clock stops", (await today()).work === null);
+    await p.waitForSelector('.seen .chip:text-is("Da, fă-o singur")');
+    await p.click('.seen .chip:text-is("Da, fă-o singur")');
+    await p.waitForTimeout(500);
+    ok("one tap turns a gesture into a house rule", (await get("/api/home")).rules.some((r) => /22:/.test(r.when) && /film/.test(r.does)));
   });
 
   await step("lists", async () => {

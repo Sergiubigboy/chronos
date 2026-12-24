@@ -70,7 +70,7 @@ export function Settings() {
       ))}
 
       <Fold title="Calendar" about={s.calendars.length ? s.calendars.map((c) => c.name).join(", ") : "Google sau iCloud, doar citire"}><CalendarSetup list={s.calendars} onChange={load} /></Fold>
-      <Fold title="Scurtătură iPhone" about="vorbești cu el prin Siri"><ShortcutSetup /></Fold>
+      <Fold title="Legătura cu iPhone-ul" about="Siri și plățile care se notează singure"><ShortcutSetup /></Fold>
 
       <Fold title="Conexiuni" about={`${s.integrations.filter((i) => i.ok).length} din ${s.integrations.length} pornite`}>
         <ul className="lines">{s.integrations.map((i) => (

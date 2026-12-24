@@ -1,6 +1,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { relDay } from "../lib/fmt";
 import { toast } from "../lib/toast";
+import { Seg } from "./ui";
 
 type Msg = { message: string };
 export type Cal = { name: string; ok: boolean | null; at?: string; error?: string };
@@ -45,30 +47,51 @@ const copy = async (t: string) => {
   try { await navigator.clipboard.writeText(t); toast("Copiat."); } catch { toast("Ține apăsat pe text ca să-l copiezi.", { bad: true }); }
 };
 
-/** "Hey Siri, Kairo": an iPhone shortcut that sends one sentence and reads the answer aloud. */
+type Link = { key: string | null; last_payment: string | null };
+
+/** One key for the iPhone, two uses: "Hey Siri, Kairo", and payments that write themselves down. */
 export function ShortcutSetup() {
-  const [key, setKey] = useState<string | null | undefined>(undefined);
-  useEffect(() => { api.get<{ key: string | null }>("/api/shortcut").then((r) => setKey(r.key)).catch(() => setKey(null)); }, []);
-  const put = async (off: boolean) => { try { setKey((await api.post<{ key: string | null }>("/api/shortcut", { off })).key); } catch (e) { toast((e as Error).message, { bad: true }); } };
-  if (key === undefined) return null;
-  if (!key) return (
-    <div className="set-row"><div className="grow"><span className="t">„Hei Siri, Kairo”</span><span className="sub">vorbești cu el fără să deschizi aplicația, cât ești pe rețeaua de acasă</span></div>
+  const [link, setLink] = useState<Link | null>(null);
+  const [show, setShow] = useState<"plati" | "siri" | null>(null);
+  const [old, setOld] = useState(false);
+  const load = () => api.get<Link>("/api/shortcut").then(setLink).catch((e) => toast(e.message, { bad: true }));
+  useEffect(() => { load(); }, []);
+  const put = async (off: boolean) => { try { await api.post("/api/shortcut", { off }); await load(); } catch (e) { toast((e as Error).message, { bad: true }); } };
+  if (!link) return null;
+  if (!link.key) return (
+    <div className="set-row"><div className="grow"><span className="t">Leagă iPhone-ul</span><span className="sub">îl configurezi o dată, în câteva minute</span></div>
       <button className="btn small" onClick={() => put(false)}>Pornește</button></div>
   );
-  const url = `${location.origin}/api/say`;
   const Row = ({ label, value }: { label: string; value: string }) => <div className="copy"><span>{label}</span><code>{value}</code><button type="button" className="btn small" onClick={() => copy(value)}>Copiază</button></div>;
+  const post = (path: string) => <>
+    <li>Adaugă „Obține conținutul adresei URL” și pune adresa: <Row label="Adresa" value={`${location.origin}${path}`} /></li>
+    <li>La acea acțiune alege metoda POST și adaugă un antet: <Row label="Cheie" value="x-kairo-key" /><Row label="Valoare" value={link.key!} /></li></>;
+  const pick = (k: "plati" | "siri") => setShow(show === k ? null : k);
   return (
     <>
-      <ol className="steps">
+      <p className="hint">{link.last_payment ? `Ultima plată a venit singură ${relDay(link.last_payment.slice(0, 10))}, la ${link.last_payment.slice(11, 16)}.` : "Nicio plată venită de pe telefon încă."}</p>
+      <div className="chips"><button className="chip" aria-pressed={show === "plati"} onClick={() => pick("plati")}>Plăți automate</button><button className="chip" aria-pressed={show === "siri"} onClick={() => pick("siri")}>„Hei Siri, Kairo”</button></div>
+      {show === "plati" && <>
+        <p className="hint setup-why">Când banca îți trimite o notificare, telefonul o dă mai departe și plata apare la Bani. Codurile și reclamele nu se păstrează.</p>
+        <Seg label="Versiunea de iOS" value={old ? "26" : "27"} options={[["27", "iOS 27"], ["26", "Mai vechi"]]} onChange={(v) => setOld(v === "26")} />
+        <ol className="steps">
+          <li>În aplicația Scurtături intră la Automatizare și apasă +.</li>
+          {old ? <li>Alege „Tranzacție” sau „Portofel” și cardurile tale. Prinde doar plățile cu Apple Pay.</li> : <li>Alege „Notificare” și aplicația băncii tale. Pentru mai multe bănci faci câte una.</li>}
+          <li>Alege „Execută imediat”, ca să nu te mai întrebe.</li>
+          {post("/api/phone")}
+          {old ? <li>La corp alege JSON și adaugă trei câmpuri text din „Intrare scurtătură”: <b>amount</b> cu suma, <b>merchant</b> cu comerciantul și <b>card</b> cu numele cardului.</li>
+            : <li>La corp alege JSON și adaugă două câmpuri text din „Intrare scurtătură”: <b>title</b> cu titlul și <b>text</b> cu textul notificării.</li>}
+        </ol>
+        <p className="hint">Telefonul trebuie să ajungă la Pi: acasă merge direct, iar de oriunde merge cu Tailscale. Numele exacte ale butoanelor pot diferi puțin.</p>
+      </>}
+      {show === "siri" && <ol className="steps">
         <li>În aplicația Scurtături apasă + și numește scurtătura „Kairo”.</li>
         <li>Adaugă „Dictează text”.</li>
-        <li>Adaugă „Obține conținutul adresei URL” și pune adresa: <Row label="Adresa" value={url} /></li>
-        <li>La acea acțiune alege metoda POST și adaugă un antet: <Row label="Cheie" value="x-kairo-key" /><Row label="Valoare" value={key} /></li>
+        {post("/api/say")}
         <li>La corp alege JSON, cu un câmp text numit <b>text</b> și valoarea „Text dictat”.</li>
-        <li>La final adaugă „Rostește textul”.</li>
-      </ol>
-      <p className="hint">Apoi spui „Hei Siri, Kairo”. Poți să o pui și pe Action Button sau pe ecranul principal.</p>
-      <div className="chips"><button className="chip" onClick={() => put(false)}>Altă cheie</button><button className="chip" onClick={() => put(true)}>Oprește</button></div>
+        <li>La final adaugă „Rostește textul”. Apoi spui „Hei Siri, Kairo”.</li>
+      </ol>}
+      <div className="chips"><button className="chip" onClick={() => put(false)}>Altă cheie</button><button className="chip" onClick={() => put(true)}>Oprește legătura</button></div>
     </>
   );
 }

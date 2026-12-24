@@ -11,7 +11,6 @@ type R = {
     biggest: { note: string; s: number } | null; sales: number; sales_minor: number };
   done: { count: number; favourite: { title: string; times: number } | null; busiest: { day: string; count: number } | null; kept: number; missed: number };
   journal: { days: number; words: number; streak: number }; gym: number; prints: { count: number; minutes: number; grams: number };
-  work: { minutes: number; projects: { slug: string; name: string; minutes: number; hour_minor: number | null }[] };
   weight: { from: number; to: number } | null; months: { month: number; in_minor: number; out_minor: number; done: number }[];
 };
 const M1 = ["I", "F", "M", "A", "M", "I", "I", "A", "S", "O", "N", "D"];
@@ -39,7 +38,6 @@ export function Recap() {
     r.done.busiest && r.done.busiest.count > 3 && [r.done.busiest.count, <>într-o singură zi<small>{dayLong(r.done.busiest.day)}</small></>],
     r.done.kept + r.done.missed > 0 && [`${Math.round((100 * r.done.kept) / (r.done.kept + r.done.missed))}%`, <>din promisiuni ținute<small>{r.done.kept} din {r.done.kept + r.done.missed}</small></>],
     r.gym > 0 && [r.gym, r.gym === 1 ? "zi de sală" : "zile de sală"],
-    r.work.minutes > 0 && [`${Math.round(r.work.minutes / 60)} h`, <>de lucru pe proiecte<small>{r.work.projects.slice(0, 3).map((p) => p.name).join(", ")}</small></>],
     r.prints.count > 0 && [r.prints.count, <>{r.prints.count === 1 ? "print" : "printuri"}<small>{Math.round(r.prints.minutes / 60)} ore{r.prints.grams > 0 && <>, {r.prints.grams >= 1000 ? `${(r.prints.grams / 1000).toFixed(1).replace(".", ",")} kg` : `${r.prints.grams} g`} de filament</>}</small></>],
     r.money.sales > 0 && [r.money.sales, <>{r.money.sales === 1 ? "vânzare" : "vânzări"}<small>în total <M minor={r.money.sales_minor} round /></small></>],
     r.journal.days > 0 && [r.journal.days, <>{r.journal.days === 1 ? "zi scrisă în jurnal" : "zile scrise în jurnal"}<small>{count(r.journal.words, "cuvânt", "cuvinte")}{r.journal.streak > 2 && `, ${r.journal.streak} zile la rând`}</small></>],
@@ -87,14 +85,6 @@ export function Recap() {
             </Section>
           )}
 
-          {r.work.projects.some((p) => p.hour_minor !== null) && (
-            <Section title="Cât ți-a ieșit ora">
-              <ul className="lines">{r.work.projects.filter((p) => p.hour_minor !== null).map((p) => (
-                <li key={p.slug}><button className="line" onClick={() => go("bani", p.slug)}><span className="grow"><span className="t">{p.name}</span><span className="sub">{Math.round(p.minutes / 60)} ore</span></span>
-                  <span className={`v ${p.hour_minor! > 0 ? "good" : ""}`}><M minor={p.hour_minor!} round /></span></button></li>
-              ))}</ul>
-            </Section>
-          )}
         </div>
       )}
     </>

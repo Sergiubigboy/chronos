@@ -1,10 +1,9 @@
-"""Things made for other people: orders, filament and what a print really costs. Works with the printer when it is linked."""
+"""Orders from people, and what the printer finished. Filament stays in the Bambu app: nobody keeps it twice."""
 from __future__ import annotations
 
-import math
 from datetime import date, datetime
 
-from app.core import clock, prefs
+from app.core import clock
 from app.core.db import get_db
 from app.core.match import best, make_key
 from app.core.money import fmt, to_minor
@@ -13,7 +12,6 @@ from app.core.when import ascii_, parse_day
 from app.modules.dates import in_days
 
 OPEN = ("de făcut", "gata")
-LOW_PCT = 15
 
 
 # ── orders ──────────────────────────────────────────────────────────
@@ -135,91 +133,13 @@ def sale_removed(sale_id: int) -> None:
     get_db().run("UPDATE orders SET status = 'gata', closed_at = NULL, sale_id = NULL WHERE sale_id = ?", (sale_id,))
 
 
-# ── filament ────────────────────────────────────────────────────────
-
-def filament() -> list[dict]:
-    """What is loaded (read from the printer) and what is on the shelf (said by him)."""
-    from app.modules import printer
-    out = [{"id": None, "name": t["name"], "color": t["color"], "grams_left": t["grams_left"], "pct": t["pct"], "loaded": True, "low": t["pct"] is not None and t["pct"] <= LOW_PCT}
-           for t in printer.trays()]
-    for s in get_db().all("SELECT * FROM spools WHERE archived = 0 ORDER BY name"):
-        pct = round(100 * s["grams_left"] / s["grams"]) if s["grams"] else 0
-        out.append({"id": s["id"], "name": s["name"], "color": None, "grams_left": s["grams_left"], "pct": pct, "loaded": False, "low": pct <= LOW_PCT,
-                    "cost_minor": s["cost_minor"]})
-    return out
-
-
-@tool("filament_list", "Filamentul: ce e în imprimantă acum și ce e pe raft, câte grame mai sunt.")
-def filament_list() -> dict:
-    rows = filament()
-    return {"spools": rows, "message": "; ".join(f"{r['name']}: " + (f"{r['grams_left']} g" if r["grams_left"] is not None else "nu știu cât mai e")
-                                                  + (" (în imprimantă)" if r["loaded"] else "") for r in rows) or "Nu știu niciun filament încă."}
-
-
-@tool("filament_add", "O rolă nouă de filament pe raft. Cu `cost` și `paid=true` notează și cheltuiala la Print 3D.",
-      {"name": {"type": "string", "description": "material și culoare: „PETG negru”"}, "grams": {"type": "integer"}, "cost": {"type": "number"},
-       "paid": {"type": "boolean"}}, required=["name"])
-def filament_add(name: str, grams: int = 1000, cost: float | None = None, paid: bool = False) -> dict:
-    if not 1 <= int(grams) <= 20000:
-        raise ToolError("Câte grame are rola?")
-    sid = get_db().insert("spools", {"name": name.strip()[:80], "grams": int(grams), "grams_left": int(grams),
-                                     "cost_minor": to_minor(cost) if cost else None, "created_at": clock.iso(clock.now())})
-    msg = f"Pe raft: {name.strip()}, {grams} g."
-    if paid and cost:
-        from app.modules.finance import add_transaction
-        msg += " " + add_transaction(cost, "out", f"filament {name.strip()}", project="print3d")["message"]
-    return {"message": msg, "id": sid}
-
-
-@tool("filament_use", "Scade din rola de pe raft („am folosit 120 g din PETG negru”) sau spune cât mai e (left). left=0 = s-a terminat.",
-      {"name": {"type": "string"}, "id": {"type": "integer"}, "grams": {"type": "integer"}, "left": {"type": "integer"}})
-def filament_use(name: str = "", id: int | None = None, grams: int | None = None, left: int | None = None) -> dict:
-    db = get_db()
-    rows = db.all("SELECT * FROM spools WHERE archived = 0")
-    words = set(ascii_(name).split())
-    hit = [s for s in rows if s["id"] == id] if id is not None else [s for s in rows if words and words <= set(ascii_(s["name"]).split())]
-    if len(hit) != 1:
-        raise ToolError("Care rolă? " + "; ".join(f"#{s['id']} {s['name']}" for s in hit[:6]) if hit else "Nu am rola asta pe raft.")
-    s = hit[0]
-    if grams is None and left is None:
-        raise ToolError("Câte grame?")
-    now = max(0, int(left) if left is not None else s["grams_left"] - int(grams or 0))
-    db.update("spools", s["id"], {"grams_left": now, "archived": int(now == 0), "grams": max(s["grams"], now)})
-    return {"message": f"{s['name']}: " + (f"mai sunt {now} g." if now else "s-a terminat, am scos-o de pe raft.")}
-
-
-# ── what a print costs ──────────────────────────────────────────────
-
-def lei_kg() -> float:
-    """The price he really pays: the average of the spools he told the price of, else the number in Settings."""
-    r = get_db().one("SELECT SUM(cost_minor) c, SUM(grams) g FROM spools WHERE cost_minor IS NOT NULL")
-    return r["c"] / 100 / r["g"] * 1000 if r and r["g"] else float(prefs.get("filament_lei_kg"))
-
-
-def cost_minor(grams: float, minutes: float) -> int:
-    kwh = prefs.get("printer_watts") / 1000 * minutes / 60
-    return to_minor(grams / 1000 * lei_kg() + kwh * prefs.get("kwh_lei"))
-
-
-@tool("print_price", "Cât costă de fapt un print și cu cât să-l vândă, din grame și ore („cât cer pe un suport de 80 g, 4 ore?”).",
-      {"grams": {"type": "number"}, "hours": {"type": "number"}, "pieces": {"type": "integer", "description": "câte bucăți ies din atât"},
-       "extra": {"type": "number", "description": "alte costuri în lei: magneți, cutie"}}, required=["grams", "hours"])
-def print_price(grams: float, hours: float, pieces: int = 1, extra: float = 0) -> dict:
-    if grams <= 0 or hours < 0 or pieces < 1:
-        raise ToolError("Am nevoie de grame și ore.")
-    cost = (cost_minor(grams, hours * 60) + to_minor(extra)) / pieces
-    ask = math.ceil(cost * prefs.get("price_markup") / 500) * 500
-    return {"cost_minor": round(cost), "price_minor": ask, "profit_minor": round(ask - cost),
-            "message": f"Te costă {fmt(round(cost))} bucata (filament la {lei_kg():.0f} lei/kg și curent). Aș cere {fmt(ask)}, adică {fmt(round(ask - cost), sign=True)} la fiecare."}
-
-
-# ── the printer talks to the orders ─────────────────────────────────
+# ── prints, reported by the printer itself ───────────────────────────
 
 def print_ended(job: str, result: str, ended: str, minutes: int | None, grams: int | None) -> dict:
     """Keeps the print and finds the order it was for. → {"order": …} when one fits."""
     o = best(make_key(job.replace("_", " ").replace("-", " ")), [{**o, "key": make_key(o["what"])} for o in orders() if o["status"] == "de făcut"]) if job else None
     get_db().insert("prints", {"job": job, "result": result, "ended": ended, "minutes": minutes, "grams": grams, "order_id": o["id"] if o else None})
-    return {"order": o, "cost_minor": cost_minor(grams, minutes or 0) if grams else None}
+    return {"order": o}
 
 
 def prints(limit: int = 10) -> list[dict]:
@@ -233,11 +153,8 @@ def print_stats(since: str, until: str = "9999") -> dict:
 
 
 def overview(project: str) -> dict:
-    """For the project page. Filament and prints belong only to the printing project."""
-    mine = project == "print3d"
-    month = clock.today().replace(day=1).isoformat()
-    return {"orders": orders(project), "closed": orders(project, closed=5), "filament": filament() if mine else [], "prints": prints(6) if mine else [],
-            "print_month": print_stats(month) if mine else None}
+    """For the project page: only what somebody is waiting for."""
+    return {"orders": orders(project), "closed": orders(project, closed=5)}
 
 
 def waiting_days(o: dict) -> int:

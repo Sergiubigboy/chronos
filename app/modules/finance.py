@@ -185,6 +185,19 @@ def add_transaction(amount: float, direction: str, note: str = "", account: str 
         "fx_rate_milli": rate, "kind": kind, "category": category or g_cat, "project_id": proj["id"] if proj else None,
         "note": stored_note, "date": day, "source": (ctx.channel if ctx else "web"),
     }
+    if kind == "normal" and row["source"] != "phone":
+        from app.modules import phone
+        same = phone.said_too(direction, minor, cur, day)
+        if same:
+            before = {k: same[k] for k in ("note", "category", "project_id")}
+            db.update("transactions", same["id"], {"note": stored_note or same["note"], "category": row["category"] or same["category"],
+                                                   "project_id": row["project_id"] if project or g_proj else same["project_id"]})
+            phone.named(same["pid"])
+            line = _tx_line({**row, "id": same["id"], "note": stored_note or same["note"]}, acc, proj)
+            if _undo:
+                _record_undo(line, {"table": "update", "id": same["id"], "before": before})
+            return {"message": f"{line}. O aveam deja de pe telefon, am completat-o.", "transaction_id": same["id"],
+                    "balance": fmt(balance(acc["id"]), acc["currency"])}
     tid = db.insert("transactions", row)
     row["id"] = tid
     line = _tx_line(row, acc, proj)

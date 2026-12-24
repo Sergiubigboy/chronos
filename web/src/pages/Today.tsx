@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { act } from "../lib/api";
 import { useData } from "../lib/live";
 import { go } from "../lib/nav";
 import { awayFrom, cap, count, longDate } from "../lib/fmt";
@@ -21,10 +20,9 @@ type T = {
   food: { kcal_mid: number; target: number; meals: number } | null;
   bus: null | { message?: string };
   printer: null | { active: boolean; online: boolean; job: string; line: string; percent?: number };
-  noticed: Card[]; lists: { name: string; left: number }[]; work: null | { project: string; minutes: number };
+  noticed: Card[]; lists: { name: string; left: number }[];
   away: null | { end_day: string };
 };
-const span = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`);
 type Weather = { temp: number | null; desc: string | null; max: number | null; min: number | null; rain_pct: number | null };
 
 export function Today() {
@@ -79,11 +77,6 @@ export function Today() {
             <span className="next-sub">Spune-i ce vrei să faci, cu oră sau fără.</span></div>
           <div className="next-do"><button className="btn primary" onClick={() => openTalk()}><Icon name="mic" size={20} />Vorbește</button></div>
         </section>
-      )}
-
-      {data.work && (
-        <div className="running"><i aria-hidden="true" /><span className="grow"><b>{data.work.project}</b> {span(data.work.minutes)}</span>
-          <button className="btn small" onClick={() => act("work_stop")}>Oprește ceasul</button></div>
       )}
 
       <Noticed cards={data.noticed} learned={data.noticed.length < 3 ? data.learned[0] : undefined} />

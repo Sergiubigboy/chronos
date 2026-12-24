@@ -126,7 +126,7 @@ Assumptions taken while building without asking (BRIEF rule 2). Newest at the bo
     marked automatic is noted by itself on its day, with an undo button. Subscriptions are suggested only after three regular months.
 50. **The forecast is arithmetic and says so**: what he has, plus known bills, minus an ordinary day times the days left.
 51. **An order becomes a sale when it is delivered**, never earlier. Taking the sale back reopens the order.
-52. **Hours count money only from the month hours were first noted**, so old costs do not make an hour look bad.
+52. *(Withdrawn by 57: work hours.)*
 53. **House rules are data run by code.** One event, a time window, the same steps as plans. Sleep mode and pause silence them, and
     the presence sensor has a ten minute cooldown. Events missed by more than 20 minutes wait for the next day.
 54. **The calendar is read only**, through its private iCal link, kept in the local database and never logged or returned by the API.
@@ -135,3 +135,16 @@ Assumptions taken while building without asking (BRIEF rule 2). Newest at the bo
     An answer slower than 40 seconds arrives as a message.
 56. **Voice gets only the quick new tools directly**; analysis (recap, search, prices, reports) goes through `ask_brain`, so the
     realtime model keeps a short list.
+
+## Less to note, more by itself (24 December 2026)
+57. **Nothing that needs him to keep records.** Filament stock, work hours and print prices were removed the day they shipped: the
+    Bambu app has them, and he will not type them twice. A new feature must fill itself in from talk, sensors, the printer, the
+    calendar or the phone. Their tables from migration 005 stay, unused.
+58. **Kairo offers automations, he does not start them** (`autopilot.py`). A gesture made by hand on five days out of fourteen at about
+    the same hour, or on four days within ten minutes of arriving, becomes an offer with one button. Yes makes an ordinary house rule. No is
+    kept for a year. Rules and wake-ups never count as gestures.
+59. **Payments come from the phone's own notifications** (`phone.py`, `/api/phone`), forwarded by an iPhone automation with the shortcut key.
+    Code reads them: a sum, a currency and a payment word are required; codes, refusals and offers are dropped and no text is stored. The
+    same sum within ten minutes is one payment, and what he says about it later goes on the same movement.
+60. **At night the brain reads yesterday's talk and writes down what nobody noted**, only through adding tools and only what he said
+    clearly. What it wrote is shown the next morning on Azi.

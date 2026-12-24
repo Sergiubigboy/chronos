@@ -224,7 +224,7 @@ def mark_seen() -> None:
 
 def context_line() -> str:
     from app.modules import meals
-    from app.modules import plans as pl, printer, agenda, work
+    from app.modules import plans as pl, printer, agenda
     now = clock.now()
     pl.materialize()
     open_ = get_db().all("SELECT id, title, at, state FROM plans WHERE mine = 1 AND (state IN ('active','postponed') OR "
@@ -237,8 +237,6 @@ def context_line() -> str:
         food = f"; mâncare azi ~{k['kcal_mid']}/{k['target']} kcal"
     ev = agenda.text(agenda.events(now.date()))
     ev = f"; în calendar azi: {ev[:400]}" if ev else ""
-    w = work.current()
-    ev += f"; lucrează la {w['project']} de {work.span(w['minutes'])}" if w else ""
     style = f"; cum vrea să-i vorbești: {prefs.get('style')}" if prefs.get("style") else ""
     days = ["luni", "marți", "miercuri", "joi", "vineri", "sâmbătă", "duminică"]
     return (f"[context: {days[now.weekday()]} {now:%Y-%m-%d %H:%M}; ton: {pl.tone()}; amânări rămase: {pl.tokens_left()}; "

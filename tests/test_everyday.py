@@ -1,4 +1,4 @@
-"""Lists, dates, bills, orders, hours, house rules, calendar, what Kairo notices, search and the recap."""
+"""Lists, dates, bills, orders, house rules, calendar, what Kairo notices, search and the recap."""
 import asyncio
 from datetime import date, datetime, timedelta
 
@@ -8,7 +8,7 @@ from app.agent import quickparse
 from app.core import clock, prefs
 from app.core.db import get_db
 from app.core.tools import call
-from app.modules import agenda, bills, dates, noticed, recall, rules, studio, work
+from app.modules import agenda, bills, dates, noticed, recall, rules, studio
 
 
 @pytest.fixture(autouse=True)
@@ -97,44 +97,20 @@ async def test_a_subscription_is_recognised_and_ordinary_shopping_is_not():
     assert [x["name"] for x in s] == ["Spotify"] and s[0]["next"] == "2027-01-10"
 
 
-# ── orders, filament, price ─────────────────────────────────────────
+# ── orders ──────────────────────────────────────────────────────────
 
 async def test_order_from_promise_to_money():
     r = await ok("order_add", what="suport căști", customer="Andrei", qty=2, price=120, due="mâine")
     assert r["message"] == "Comandă: 2 × suport căști pentru Andrei, 120 lei, mâine."
     assert noticed.cards()[0]["key"] == f"order:{r['id']}"
     end = studio.print_ended("Suport_casti_v4", "gata", "2026-12-17T10:00:00", 200, 85)
-    assert end["order"]["id"] == r["id"] and end["cost_minor"] > 0
+    assert end["order"]["id"] == r["id"]
     await ok("order_update", name="Andrei", status="gata")
     await ok("order_update", name="Andrei", status="livrat")
     sale = get_db().one("SELECT * FROM sales")
     assert sale["buyer"] == "Andrei" and sale["total_minor"] == 12000 and studio.orders() == []
     await ok("finance_undo_last")                                   # the sale is taken back: the order is open again
     assert studio.orders()[0]["status"] == "gata"
-
-
-async def test_price_uses_the_rolls_he_bought():
-    await ok("filament_add", name="PETG negru", grams=1000, cost=100)
-    r = await ok("print_price", grams=100, hours=10)
-    assert r["cost_minor"] == 1195 and r["price_minor"] == 3000    # 10 lei filament + 1,95 power, × 2.5, up to 5 lei
-    await ok("filament_use", name="petg", grams=900)
-    assert studio.filament()[0]["low"] and any(c["key"].startswith("filament") for c in noticed.cards())
-
-
-# ── hours ───────────────────────────────────────────────────────────
-
-async def test_hours_and_what_an_hour_brings():
-    await ok("work_start", project="moviris", what="fotografii")
-    clock.advance(timedelta(hours=1, minutes=30))
-    r = await ok("work_start", project="print3d")                   # switching closes the first one
-    assert "1 h 30 min" in r["message"]
-    clock.advance(timedelta(hours=6))
-    assert any(c["key"].startswith("work:") for c in noticed.cards())
-    await ok("work_stop", at="13:00")
-    await ok("finance_add_transaction", amount=300, direction="in", note="fotografii", project="moviris")
-    rows = {p["slug"]: p for p in work.by_project("2026-12-01", "2026-12-31")}
-    assert rows["moviris"]["hour_minor"] == 20000 and rows["print3d"]["minutes"] == 90
-    assert not (await call("work_stop", {}))["ok"]
 
 
 # ── house rules ─────────────────────────────────────────────────────
@@ -229,13 +205,11 @@ async def test_every_button_of_a_card_exists():
     from app.core.tools import REGISTRY
     await ok("bills_add", name="Chirie", amount=900, next="mâine")
     await ok("order_add", what="vază", due="azi")
-    await ok("filament_add", name="PLA alb")
-    await ok("filament_use", name="PLA alb", left=50)
     await ok("finance_sell", name="tricou", price=50, pending=True, date="2026-12-01")
     await ok("finance_add_debt", person="Mihai", amount=50, direction="owed_to_me")
     get_db().run("UPDATE debts SET date = '2026-11-01'")
     cards = noticed.cards()
-    assert len(cards) == 5
+    assert len(cards) == 4
     for c in cards:
         for b in c["buttons"]:
             if "tool" in b:

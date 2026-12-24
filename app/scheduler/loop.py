@@ -151,7 +151,8 @@ class Scheduler:
         if p is not None and self._last_presence is not None and p != self._last_presence:
             state = "arrive" if p else "leave"
             bus.publish("presence", {"state": state})
-            from app.modules import rules
+            from app.modules import autopilot, rules
+            autopilot.presence(state)
             rules.fire(state)
         self._last_presence = p
 

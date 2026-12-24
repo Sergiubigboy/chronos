@@ -9,7 +9,7 @@ import { Ahead, Bill, Bills, Forecast } from "../components/Bills";
 import { Chart } from "../components/Chart";
 import { Icon } from "../components/Icon";
 import { Account, AccountSheet, AddMoney, Item, SellSheet, Tx, TxSheet } from "../components/MoneyForms";
-import { Hours, Orders, StudioData, Workshop } from "../components/Studio";
+import { Orders, StudioData } from "../components/Orders";
 import { Empty, Money as M, PageHead, Section, Sheet, Waiting } from "../components/ui";
 
 /* Money = projects. Every leu belongs to one (Personal is a project too); stock and sales live inside
@@ -173,7 +173,6 @@ type Detail = StudioData & {
 export function Project({ slug }: { slug: string }) {
   const { data, error, reload } = useData<Detail>(`/api/finance/project/${encodeURIComponent(slug)}`, ["tool"]);
   const { data: ov } = useData<Ov>(OVERVIEW, ["tool"]);
-  const { data: day } = useData<{ work: null | { slug: string; minutes: number } }>("/api/today", ["tool"]);
   const [add, setAdd] = useState(false);
   const [sell, setSell] = useState<Item | null>(null);
   const back = { label: "Bani", go: () => go("bani") };
@@ -191,9 +190,7 @@ export function Project({ slug }: { slug: string }) {
           <p>{personal ? "cheltuit" : "profit, fără marfa nevândută"}</p></div>
       </dl>
 
-      <Orders orders={data.orders} closed={data.closed} shop={p.slug === "print3d"} />
-      {!personal && <Hours slug={p.slug} work={data.work} running={day?.work || null} />}
-      {p.slug === "print3d" && <Workshop d={data} />}
+      <Orders orders={data.orders} closed={data.closed} />
 
       {!personal && (
         <Section title="Pe stoc" right={data.stock_cost_minor ? <M minor={data.stock_cost_minor} /> : undefined}>
